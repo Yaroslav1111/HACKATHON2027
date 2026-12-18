@@ -26,7 +26,7 @@ class DeviceTests(unittest.TestCase):
             self.assertEqual(node.telemetry(6005), {})
         node.command(False, True, None)
         self.assertEqual(json.loads(serial.write.call_args[0][0]),
-                         dict(ac=False, light=True, target=None, leaseMs=10000))
+                         dict(ac=False, light=True, target=None, leaseMs=10000, hvac="off"))
 
     def test_pir_timestamp(self):
         plan = example()

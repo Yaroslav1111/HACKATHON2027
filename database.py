@@ -1,9 +1,11 @@
 """One local SQLite schedule per installation and operating mode."""
 import csv
+import json
 import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from policy import DEFAULTS
 
 ROOT = Path(__file__).resolve().parent
 
@@ -56,6 +58,22 @@ def lesson_values(item):
         raise Problem("interval")
     return (room_id(item["room"]), label(item["title"], 70),
             integer(item["day"], 1, 7), start, end)
+
+
+def validated_rules(item):
+    rules = dict(limit=number(item["limit"], 0.01, 1000),
+                 nightStart=integer(item["nightStart"], 0, 1439),
+                 nightEnd=integer(item["nightEnd"], 0, 1439),
+                 nightLimit=number(item["nightLimit"], 0, 1000),
+                 minutes=integer(item["minutes"], 1, 120),
+                 gain=number(item["gain"], 0.1, 5),
+                 heatBelow=number(item["heatBelow"], -20, 35),
+                 coolAt=number(item["coolAt"], 5, 50))
+    if rules["heatBelow"] >= rules["coolAt"]:
+        raise Problem("temperature_range")
+    if rules["nightStart"] == rules["nightEnd"]:
+        raise Problem("interval")
+    return rules
 
 
 def parse_hm(value):
@@ -114,6 +132,7 @@ class Store:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript((ROOT / "schedule.sql").read_text(encoding="utf-8"))
             db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT OR IGNORE INTO policy VALUES(1,?)", (json.dumps(DEFAULTS),))
             row = db.execute("SELECT kind FROM metadata WHERE id=1").fetchone()
             if not row:
                 db.execute("INSERT INTO metadata VALUES(1,1,?)", (kind,))
@@ -147,6 +166,7 @@ class Store:
     @staticmethod
     def snapshot(db):
         return dict(revision=db.execute("SELECT revision FROM metadata").fetchone()[0],
+                    rules={**DEFAULTS, **json.loads(db.execute("SELECT rules FROM policy WHERE id=1").fetchone()[0])},
                     rooms=[dict(r) for r in db.execute(
                         "SELECT * FROM rooms ORDER BY building COLLATE NOCASE, floor, id")],
                     lessons=[dict(r) for r in db.execute(
@@ -167,7 +187,9 @@ class Store:
                 op, item = request["op"], request["item"]
                 if not isinstance(item, dict):
                     raise Problem("invalid")
-                if op == "addRoom":
+                if op == "rules":
+                    db.execute("UPDATE policy SET rules=? WHERE id=1", (json.dumps(validated_rules(item)),))
+                elif op == "addRoom":
                     if db.execute("SELECT count(*) FROM rooms").fetchone()[0] >= 500:
                         raise Problem("limit")
                     db.execute("INSERT INTO rooms VALUES(?,?,?,?,?,?)", room_values(item))
@@ -181,12 +203,14 @@ class Store:
                                      "WHERE id=? COLLATE BINARY", (*values, old))
                     if not cur.rowcount:
                         raise Problem("missing", 404)
+                    db.execute("UPDATE tickets SET room=? WHERE room=? AND status<>'closed'", (values[0], old))
                 elif op == "deleteRoom":
                     code = room_id(item["id"])
                     if db.execute("SELECT 1 FROM lessons WHERE room=?", (code,)).fetchone():
                         raise Problem("has_lessons", 409)
                     if not db.execute("DELETE FROM rooms WHERE id=? COLLATE BINARY", (code,)).rowcount:
                         raise Problem("missing", 404)
+                    db.execute("UPDATE tickets SET active=0 WHERE room=?", (code,))
                 elif op in ("addLesson", "editLesson"):
                     values = lesson_values(item)
                     if not db.execute("SELECT 1 FROM rooms WHERE id=? COLLATE BINARY",
@@ -212,6 +236,9 @@ class Store:
                     db.execute("DELETE FROM lessons")
                     db.execute("DELETE FROM rooms")
                     self.populate(db, item)
+                    db.execute("UPDATE tickets SET active=0 WHERE room NOT IN (SELECT id FROM rooms)")
+                    if "rules" in item:
+                        db.execute("UPDATE policy SET rules=? WHERE id=1", (json.dumps(validated_rules(item["rules"])),))
                 else:
                     raise Problem("invalid")
                 db.execute("UPDATE metadata SET revision=revision+1")

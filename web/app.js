@@ -2,20 +2,27 @@ import { $, esc, tr, lang, switchLanguage, num, prepAt, hm, minute, icon, button
 import { sectors, mapBody, mapTitle, timeBar } from './map.js'
 import { schedulePage, dialogContent, formItem } from './schedule.js'
 import { energyPage } from './energy.js'
+import { maintenancePage, maintenanceDialog, ruleItem, notifyIssue } from './maintenance.js'
+import { defaultWeather, weatherData, weatherDialog, bindWeather } from './weather.js'
 
 const state = {
   page:route(), list:'lessons', filter:'', plan:null, frame:null, room:'A102',
-  time:555, day:5, weather:'sun', events:[], playing:false
+  time:555, day:5, ...defaultWeather, events:[], playing:false, queue:'open'
 }
-let seq=0, timer, toastTimer, backup, busy=false
+let seq=0, timer, toastTimer, backup, busy=false, lastNotice=null
 const dialog=$('dialog')
+const preview=window.sunshiftPreview
+preview?.connect(state, pause, toast)
 function route(){
   const hash=location.hash.slice(1)
-  return ['schedule','energy'].includes(hash)?hash:'map'
+  return ['schedule','energy','maintenance'].includes(hash)?hash:'map'
 }
 
 function errorText(code) {
   const messages={
+    changed_ticket:tr('Заявка обновилась. Откройте её заново.','Ticket changed. Reopen it to continue.'),
+    still_active:tr('Устраните причину активного сигнала перед закрытием заявки.','Clear the signal before resolving this ticket.'),
+    temperature_range:tr('Порог обогрева должен быть ниже порога охлаждения.','Heating threshold must be lower than the cooling threshold.'),
     overlap:tr('В это время в аудитории уже идёт занятие. Выберите другое время или помещение.','The room is booked at this time. Choose a different time or room.'),
     stale:tr('Расписание изменилось в другом окне. Обновите данные и повторите правку.','The timetable changed in another window. Reload and try your edit again.'),
     duplicate:tr('Такой код аудитории уже есть.','This room ID is already in use.'),
@@ -58,14 +65,16 @@ function fail(error){
 
 function header(){
   document.documentElement.lang=lang
-  const tabs=[['map','map',tr('Карта','Room map')],['schedule','calendar',tr('Расписание','Timetable')],['energy','chart',tr('Энергия','Energy')]]
+  const tabs=[['map','map',tr('Карта','Room map')],['schedule','calendar',tr('Расписание','Timetable')],['energy','chart',tr('Энергия','Energy')],['maintenance','wrench',tr('Заявки','Maintenance')]]
+  const count=state.frame?.tickets?.filter(t=>t.status!=='closed').length||0
   const live=state.plan.live
   const connection=!live?tr('Симуляция','Simulation'):state.frame?.online?tr('MQTT подключён','MQTT online'):tr('Нет связи','Disconnected')
   const markup=`<div class="wrap navbar">
     <a href="#map" class="brand"><img alt="" src="/mark.svg" width="38" height="38">Sunshift</a>
     <nav aria-label="${tr('Навигация','Navigation')}">${tabs.map(([key,ic,label])=>
-      `<a href="#${key}" ${state.page===key?'aria-current="page"':''}>${icon(ic)}${label}</a>`).join('')}</nav>
+      `<a href="#${key}" ${state.page===key?'aria-current="page"':''}>${icon(ic)}<span>${label}</span>${key==='maintenance'&&count?`<b class="issueCount">${count}</b>`:''}</a>`).join('')}</nav>
     <div class="utilities"><span class="connection ${live?state.frame?.online?'connected':'offline':''}"><i></i>${connection}</span>
+    ${preview?button('idea',tr('Идея','Idea'),'light','ideaBtn',`title="${tr('Живой просмотр · Добавить идею','Live preview · Add an idea')}"`):''}
     ${button('language',tr('EN','RU'),'globe','language',`aria-label="${tr('EN · Switch to English','RU · Переключить на русский')}"`)}</div>
   </div>`
   if($('header').dataset.match!==markup){
@@ -95,10 +104,11 @@ function draw(onlyMap=false){
   }else if(state.page==='schedule'){
     main.innerHTML=schedulePage(state)
   }else{
-    main.innerHTML=energyPage(state)
+    main.innerHTML=state.page==='maintenance'?maintenancePage(state):energyPage(state)
   }
   if(action && !dialog.open && !focused.isConnected){
-    Array.from(main.querySelectorAll('[data-action]')).find(b=>b.dataset.action===action&&b.dataset.id===id)?.focus({preventScroll:true})
+    Array.from(main.querySelectorAll('[data-action]')).find(b=>b.dataset.action===action&&b.dataset.id===id
+      && b.dataset.pane===focused.dataset.pane && b.classList.contains('pane')===focused.classList.contains('pane'))?.focus({preventScroll:true})
   }
 }
 
@@ -116,13 +126,25 @@ function validateSelections(){
   state.events=state.events.filter(e=>ids.has(e.room))
 }
 
+function checkAlerts(tickets){
+  const newWarnings=tickets.filter(t=>t.notice>lastNotice && t.status!=='closed')
+  if(lastNotice!=null){
+    // A transient peak can clear before the next screen refresh. Its ticket still matters.
+    for(const entry of newWarnings.sort((a,b)=>a.notice-b.notice))notifyIssue(entry,newWarnings.length)
+  }
+  lastNotice=tickets.reduce((n,t)=>Math.max(n,t.notice),lastNotice||0)
+}
+
+function simulationData(){
+  const {plan,day,time,weather,outdoor,humidity,clouds,cloudStart,events}=state
+  return {day,minute:time,weather,outdoor,humidity,clouds,cloudStart,revision:plan.revision,events:events.filter(e=>e.day===day)}
+}
+
 async function refresh(onlyMap=false) {
   const request=++seq
-  const {plan,day,time,weather,events}=state
+  const {plan}=state
   try {
-    const next=plan.live?await api('live'):await api('simulate',{
-      day,minute:time,weather,revision:plan.revision,events:events.filter(e=>e.day===day)
-    })
+    const next=plan.live?await api('live'):await api('simulate',simulationData())
     if(request!==seq) return
     if(next.revision!==plan.revision) return load()
     const previous=state.frame
@@ -134,12 +156,14 @@ async function refresh(onlyMap=false) {
         toast(current.id+tr(' · Кондиционер выключен после 10 минут без движения',' · AC switched off after 10 minutes without motion'))
       }
     }
+    checkAlerts(next.tickets)
     state.frame=next
     if(plan.live) {
       state.time=next.minute
       if(state.page!=='schedule')state.day=next.day
     }
     $('alert').hidden=true
+    if(!onlyMap && state.page==='maintenance')$('ticketAlert').hidden=true
     draw(onlyMap)
   }catch(error){
     if(request!==seq) return
@@ -159,6 +183,7 @@ async function load(){
     state.plan=plan
     validateSelections()
     await refresh()
+    preview?.ready(play)
   } catch(error) {if(request===seq) fail(error)}
 }
 
@@ -197,12 +222,19 @@ function play(){
 
 function openForm(op,id,room){
   pause()
-  dialog.innerHTML=dialogContent(state,op,id,room)
+  if(op==='weather'){
+    dialog.innerHTML=weatherDialog(state)
+    dialog.showModal()
+    bindWeather($('editForm'),data=>api('simulate',{...simulationData(),...data,preview:true}))
+    return
+  }
+  dialog.innerHTML=['sensors','rules','work','resolve'].includes(op)?
+    maintenanceDialog(state,op,id):dialogContent(state,op,id,room)
   dialog.showModal()
 }
 
 function exportPlan(){
-  const data={format:'sunshift-1',rooms:state.plan.rooms,lessons:state.plan.lessons}
+  const data={format:'sunshift-1',rooms:state.plan.rooms,lessons:state.plan.lessons,rules:state.plan.rules}
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
   link.download='Sunshift-schedule-'+state.plan.revision+'.json'
@@ -210,15 +242,38 @@ function exportPlan(){
   setTimeout(()=>URL.revokeObjectURL(link.href),2000)
 }
 
+async function simulateEvent(type,extra={}){
+  if(state.plan.live)return
+  if(state.events.length>=500)return toast(errorText('too_many_events'))
+  if(dialog.open)dialog.close()
+  state.events.push({type,time:state.time,day:state.day,room:state.room,...extra})
+  if(state.page!=='map'){location.hash='map';return}
+  return refresh(true)
+}
+
 async function submit(e){
   e.preventDefault()
   if(busy) return
   const form=e.target, op=form.dataset.op
-  const item=formItem(form,backup)
+  if(op==='weather'){
+    Object.assign(state,weatherData(form))
+    dialog.close()
+    return refresh()
+  }
+  if(op==='sensors')return simulateEvent('load',{value:Number(form.elements.extra.value)})
+  const task=op==='work'||op==='resolve'
+  const item=task?Object.fromEntries(new FormData(form)):op==='rules'?ruleItem(form):formItem(form,backup)
   const submitButton=form.querySelector('[type=submit]')
   busy=true
   submitButton.disabled=true
   try{
+    if(task){
+      const tickets=await api('tickets',{...item,id:Number(form.dataset.id),version:Number(form.dataset.version),status:op==='resolve'?'closed':'working'})
+      state.frame.tickets=tickets
+      dialog.close()
+      draw()
+      return toast(op==='resolve'?tr('Заявка закрыта','Ticket resolved'):tr('Заявка обновлена','Ticket updated'))
+    }
     const updated=await api('plan',{revision:Number(form.dataset.revision),op,item})
     state.plan=updated
     if(op==='editRoom'||op==='addRoom'){
@@ -241,11 +296,11 @@ async function submit(e){
     validateSelections()
     await refresh()
     dialog.close()
-    toast(tr('Расписание сохранено','Timetable saved'))
+    toast(op==='rules'?tr('Правила сохранены','Rules saved'):tr('Расписание сохранено','Timetable saved'))
   }catch(error){
     const box=$('formError')
     box.textContent=errorText(error.message)
-    if(error.message==='stale') box.insertAdjacentHTML('beforeend',button('reload',tr('Обновить','Reload'),'reset','btn'))
+    if(['stale','changed_ticket','still_active'].includes(error.message)) box.insertAdjacentHTML('beforeend',button('reload',tr('Обновить','Reload'),'reset','btn'))
     box.hidden=false
   }finally{
     busy=false
@@ -257,15 +312,60 @@ dialog.addEventListener('submit',submit)
 dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault()})
 dialog.addEventListener('input',e=>{
   if(e.target.name==='start' && e.target.value){
-    $('prepNotice').textContent=tr('Подготовка с ','Preheating from ')+prepAt(minute(e.target.value))
+    $('prepNotice').textContent=tr('Подготовка с ','Preparation starts at ')+prepAt(minute(e.target.value))
   }
+})
+
+async function toggleNotifications(){
+  if(localStorage.getItem('sunshift.alerts')==='on'){
+    localStorage.removeItem('sunshift.alerts')
+    toast(tr('Уведомления только на сайте','In-app notifications only'))
+  }else{
+    let enabled=false
+    try{enabled=window.Notification&&await Notification.requestPermission()==='granted'}catch{}
+    if(enabled)localStorage.setItem('sunshift.alerts','on')
+    toast(enabled?tr('Уведомления браузера включены','Browser notifications enabled'):
+      tr('Уведомления доступны в разделе «Заявки»','Alerts are available in Maintenance'))
+  }
+  draw()
+}
+
+$('ticketAlert').addEventListener('click',()=>{
+  $('ticketAlert').hidden=true
+  state.queue='open'
+  if(state.page==='maintenance')draw()
 })
 
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-action]')
   if(!el || busy) return
   const {action,id,room,n,day,time}=el.dataset
+  if(action==='idea')return preview?.open()
+  if(action==='weather')return openForm('weather')
   if(action==='play')return play()
+  if(['sensors','rules','work','resolve'].includes(action))return openForm(action,id)
+  if(action==='notify')return toggleNotifications()
+  if(action==='queueOpen'||action==='queueClosed'){
+    state.queue=action==='queueOpen'?'open':'closed'
+    return draw()
+  }
+  if(['window','fault','contact','nightTest','clearLoad'].includes(action)&&!state.plan.live){
+    if(id)state.room=id
+    const r=state.frame.rooms.find(v=>v.id===state.room)
+    if(!r)return
+    if(action==='window'){
+      if(el.closest('#dialog'))pause()
+      const pane=Number(el.dataset.pane||1)
+      return simulateEvent(r.windows[pane-1]?'close':'open',{pane})
+    }
+    if(action==='contact')return simulateEvent(r.blind?'connected':'blind')
+    if(action==='fault')return simulateEvent(r.fault?'repaired':'fault')
+    if(action==='nightTest'){
+      state.time=state.plan.rules.nightStart
+      return simulateEvent('load',{value:0.25})
+    }
+    return simulateEvent('load',{value:0})
+  }
   if(action==='close')return dialog.close()
   if(action==='reload'){dialog.close();return load()}
   if(action==='backMap'){document.querySelector('.floor')?.scrollIntoView({block:'center'});return}
@@ -285,21 +385,22 @@ document.addEventListener('click',e=>{
   }
   if(action==='sun'||action==='cloud'){
     state.weather=action
+    state.clouds=action==='sun'?0:100
+    state.cloudStart=555
     return refresh()
   }
   if(action==='step'){pause();return setTime(state.time+Number(n))}
   if(action==='jump'){pause();return setTime(Number(time))}
   if(action==='reset'){
     pause()
-    Object.assign(state,{time:555,day:5,weather:'sun',events:[]})
-    toast(tr('Симуляция сброшена. Расписание сохранено.','Simulation reset. Timetable unchanged.'))
-    return refresh()
+    Object.assign(state,{time:555,day:5,...defaultWeather,events:[]})
+    toast(tr('Симуляция и демо-заявки сброшены. Расписание сохранено.','Simulation and demo tickets reset. Timetable unchanged.'))
+    // Demo tickets belong to the simulated run. Clear them before the first new frame observes the room.
+    return api('tickets',{op:'reset'}).catch(()=>{}).then(()=>refresh())
   }
   if(['on','off','motion'].includes(action)){
     pause()
-    if(state.events.length>=500)return toast(errorText('too_many_events'))
-    state.events.push({type:action,time:state.time,day:state.day,room:state.room})
-    return refresh(true)
+    return simulateEvent(action)
   }
   if(action==='scheduleDay'){state.day=Number(day);return draw()}
   if(action==='showRooms'||action==='showLessons'){
@@ -360,15 +461,29 @@ window.addEventListener('hashchange',()=>{
   window.scrollTo(0,0)
 })
 window.addEventListener('focus',()=>{
-  if(state.plan&&!dialog.open&&!busy&&!state.playing)load()
+  if(state.plan&&!document.querySelector('dialog[open]')&&!busy&&!state.playing)load()
 })
 setInterval(async()=>{
-  if(!state.plan || document.hidden || busy || dialog.open) return
+  if(!state.plan || busy) return
+  if(document.hidden || dialog.open){
+    if(state.plan.live && localStorage.getItem('sunshift.alerts')==='on'){
+      try{checkAlerts(await api('tickets'))}catch{}
+    }
+    return
+  }
   if(state.plan.live && state.page!=='schedule')return refresh(true)
   if(state.playing)return
   try{
     const latest=await api('plan')
-    if(!dialog.open&&!busy&&latest.revision!==state.plan.revision)load()
+    if(!dialog.open&&!busy&&latest.revision!==state.plan.revision)return load()
+    if(!state.frame||busy||dialog.open)return
+    const tickets=await api('tickets')
+    if(!busy&&!dialog.open&&state.frame&&JSON.stringify(tickets)!==JSON.stringify(state.frame.tickets)){
+      state.frame.tickets=tickets
+      checkAlerts(tickets)
+      if(state.page==='maintenance')draw()
+      else header()
+    }
   }catch(error){fail(error)}
 },3000)
 load()

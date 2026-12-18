@@ -6,6 +6,7 @@ from threading import Lock
 from time import monotonic
 
 from engine import Control, intervals, schedule_at, setpoint
+from policy import DEFAULTS, HeatGuard, climate, direction, power_issue
 
 
 def valid(value, upper):
@@ -13,7 +14,8 @@ def valid(value, upper):
 
 
 class Bridge:
-    def __init__(self, plan):
+    def __init__(self, plan, desk=None):
+        self.desk = desk
         self.lock = Lock()
         self.samples = {}
         self.controls = {}
@@ -22,6 +24,12 @@ class Bridge:
         self.reported = {}
         self.buttons = {}
         self.requested = {}
+        self.guards = {}
+        self.windows = {}
+        self.panes = {}
+        self.meters = {}
+        self.weather = None
+        self.ambient = {}
         self.online = False
         self.snapshot = None
         self.configure(plan)
@@ -29,10 +37,12 @@ class Bridge:
     def configure(self, plan):
         with self.lock:
             self.plan = plan
+            self.rules = plan.get("rules",DEFAULTS)
             self.snapshot = None
             self.rooms = {r["id"]: r for r in plan["rooms"]}
             for mapping in (self.samples, self.controls, self.edges, self.last_motion,
-                            self.reported, self.requested, self.buttons):
+                            self.reported, self.requested, self.buttons, self.windows,
+                            self.guards, self.meters, self.panes):
                 for key in list(mapping):
                     if key != "power" and key not in self.rooms:
                         del mapping[key]
@@ -47,13 +57,39 @@ class Bridge:
         if not isinstance(data, dict):
             return
         with self.lock:
+            if topic in ("sunshift/power", "sunshift/weather"):
+                outside = data.get("outdoor")
+                if type(outside) in (float,int) and -50 <= outside <= 60:
+                    self.weather = (now,outside)
+                for key in ("humidity", "clouds"):
+                    if valid(data.get(key), 100):
+                        self.ambient[key] = (now, data[key])
+                if topic == "sunshift/weather":
+                    return
             if topic == "sunshift/power":
                 if valid(data.get("solar"), 100000) and valid(data.get("base"), 100000):
                     self.samples["power"] = (now, data)
                 return
-            code = topic.removeprefix("sunshift/sensor/")
-            if not topic.startswith("sunshift/sensor/") or code not in self.rooms:
+            code = topic.split("/")[-1]
+            if code not in self.rooms or topic not in ("sunshift/sensor/"+code, "sunshift/meter/"+code):
                 return
+            if valid(data.get("powerKw"), 1000):
+                self.meters[code] = (now, data["powerKw"])
+                # Capture transient peaks even between two control-loop ticks.
+                if self.desk:
+                    clock = datetime.now()
+                    minute = clock.hour*60+clock.minute
+                    issue = power_issue(data["powerKw"],minute,self.rules)
+                    self.desk.observe([(code,"power",issue)],clock.isoweekday(),minute)
+            if topic.startswith("sunshift/meter/"):
+                return
+            panes = data.get("windows")
+            if isinstance(panes, list) and len(panes) == 2 and all(type(x) is bool for x in panes):
+                self.panes[code] = (now, panes)
+                self.windows[code] = (now, any(panes) or data.get("windowOpen") is True)
+            elif type(data.get("windowOpen")) is bool:
+                self.panes.pop(code, None)
+                self.windows[code] = (now,data["windowOpen"])
             if not valid(data.get("remoteTemp", data.get("temp")), 60):
                 return
             if type(data.get("motion")) is not bool:
@@ -86,8 +122,14 @@ class Bridge:
         with self.lock:
             self.online = False
             for mapping in (self.samples, self.edges, self.last_motion, self.controls,
-                            self.requested, self.reported, self.buttons):
+                            self.requested, self.reported, self.buttons, self.meters):
                 mapping.clear()
+            self.weather = None
+            self.ambient.clear()
+            for guard in self.guards.values():
+                guard.start = None
+            if self.desk:
+                self.desk.pending = None
             self.snapshot = None
 
     def decide(self, now, day, minute):
@@ -95,16 +137,28 @@ class Bridge:
             periods = intervals(self.plan, day)
             fresh = {k: v for k, (stamp, v) in self.samples.items() if 0 <= now-stamp < 20}
             power = fresh.pop("power", None)
+            outside = self.weather[1] if self.weather and now-self.weather[0]<120 else None
             capacity = power["base"] if power else 0
             state = []
             for code, room in self.rooms.items():
                 scheduled, lesson = schedule_at(periods[code], minute)
+                window_at, window = self.windows.get(code, (0, None))
+                pane_at, panes = self.panes.get(code, (0, None))
+                if now-pane_at >= 20:
+                    panes = None
+                if window is False and now-window_at >= 20:
+                    window = None
+                meter_at, kw = self.meters.get(code, (0, None))
+                if now-meter_at >= 20:
+                    kw = None
                 if code not in fresh:
                     self.edges.pop(code, None)
                     self.controls.pop(code, None)
                     self.last_motion.pop(code, None)
                     state.append(dict(id=code, mode=scheduled, lesson=lesson, online=False,
-                                      temp=None, kw=None, ac=None, light=None, motion=None,
+                                      temp=None, kw=kw, kwSource="meter" if kw is not None else None,
+                                      ac=None, light=None, motion=None, windowOpen=window, windows=panes,
+                                      hvac="off", block="window" if window else None,
                                       target=None, idleSeconds=None))
                     continue
                 data = fresh[code]
@@ -114,30 +168,52 @@ class Bridge:
                     ctl.step(stamp, scheduled, event)
                 motion = self.last_motion.get(code)
                 mode = ctl.step(now, scheduled, motion_at=motion)
-                ac = mode != "idle"
+                temp = data.get("remoteTemp", data.get("temp"))
+                hvac = direction(mode,outside,temp,self.rules)
+                ac = hvac != "off" and not window
                 light = ctl.light(now, mode)
-                self.requested[code] = ac
-                kw = data.get("powerKw")
                 measured = kw is not None
                 if not measured and "acOn" in data and "lightOn" in data:
                     kw = room["acKw"]*data["acOn"] + room["lightKw"]*data["lightOn"]
                 capacity += max(kw or 0, room["acKw"]*ac + room["lightKw"]*light)
                 state.append(dict(id=code, mode=mode, lesson=lesson, online=True,
-                                  temp=data.get("remoteTemp", data.get("temp")),
+                                  temp=temp, windowOpen=window, windows=panes, hvac=hvac,
+                                  humidity=data.get("humidity") if valid(data.get("humidity"),100) else None,
                                   tempSource="remote" if "remoteTemp" in data else "sensor",
                                   kw=kw, kwSource="meter" if measured else "estimate" if kw is not None else None,
                                   ac=data.get("acOn"), light=data.get("lightOn"), motion=data["motion"],
                                   requestedAc=ac, requestedLight=light,
                                   idleSeconds=ctl.idle_seconds(now), age=int(now-self.samples[code][0])))
             enough = bool(power and len(fresh) == len(self.rooms) and power["solar"] >= capacity)
+            issues = []
             for r in state:
                 if r["online"]:
-                    r["target"] = setpoint(r["mode"], enough)
+                    code = r["id"]
+                    target = setpoint(r["mode"], enough, r["hvac"], outside)
+                    guard = self.guards.setdefault(code, HeatGuard())
+                    reason = guard.check(self.samples[code][0], r["hvac"] != "off",
+                                         r["windowOpen"], r["temp"], self.rules,
+                                         source=r["tempSource"], measured_on=r["ac"],
+                                         max_gap=20, target=target, hvac=r["hvac"])
+                    if not reason and r["mode"] in ("prep","class") and r["hvac"]=="off":
+                        reason = "weather"
+                    if reason:
+                        r.update(hvac="off",requestedAc=False)
+                    r.update(block=reason, failure=guard.evidence, target=None if reason else target)
+                    self.requested[code] = r["requestedAc"]
+                    issues.append((code, "heating", guard.evidence))
+                if r.get("kwSource")=="meter":
+                    issues.append((r["id"], "power", power_issue(r["kw"],minute,self.rules)))
+            if self.desk:
+                self.desk.observe(issues,day,minute)
             load = grid = None
             if power and all(r["kw"] is not None for r in state):
                 load = round(power["base"] + sum(r["kw"] for r in state), 3)
                 grid = round(max(0, load-power["solar"]), 3)
+            ambient = {key: value for key, (at, value) in self.ambient.items() if now-at < 120}
             self.snapshot = dict(day=day, minute=minute, rooms=state, online=self.online,
+                                 humidity=ambient.get("humidity"), clouds=ambient.get("clouds"),
+                                 outdoor=outside, climate=climate(outside,self.rules),
                                  revision=self.plan["revision"], load=load, grid=grid,
                                  base=power["base"] if power else None,
                                  solar=power["solar"] if power else None)
@@ -153,7 +229,8 @@ class Bridge:
         def connect(c, userdata, flags, reason, properties):
             self.online = not reason.is_failure
             if self.online:
-                c.subscribe([("sunshift/power", 0), ("sunshift/sensor/+", 0)])
+                c.subscribe([("sunshift/power", 0), ("sunshift/sensor/+", 0),
+                             ("sunshift/meter/+", 0), ("sunshift/weather", 0)])
 
         def disconnect(*args):
             self.reset()
@@ -173,6 +250,7 @@ class Bridge:
         for r in view["rooms"]:
             if self.online and r["online"]:
                 client.publish("sunshift/cmd/"+r["id"], json.dumps({
-                    "heat": r["requestedAc"], "light": r["requestedLight"],
+                    "heat": r["hvac"]=="heat", "cool": r["hvac"]=="cool",
+                    "ac": r["requestedAc"], "hvac": r["hvac"], "light": r["requestedLight"],
                     "class": r["mode"] == "class", "target": r["target"]
                 }), qos=0, retain=False)

@@ -36,7 +36,7 @@ function lessonTable(s) {
     ${button('addLesson',tr('Добавить занятие','Add class'),'add','btn')}</div>`:
     `<div class="records lessonRecords">
     <div class="line columns"><span>${tr('Время','Time')}</span><span>${tr('Аудитория','Room')}</span><span>${tr('Занятие','Class')}</span>
-    <span>${tr('Запуск кондиционера','AC starts')}</span><span></span></div>
+      <span>${tr('Подготовка с','Prepare from')}</span><span></span></div>
     ${items.map(l=>`<div class="line">
       <strong>${hm(l.start)}–${hm(l.end)}</strong>
       ${button('locate',esc(l.room),'map','link',`data-id="${esc(l.room)}" data-time="${l.start}"`)}
@@ -82,7 +82,7 @@ function lessonForm(s, item, room) {
       ${field(tr('Начало','Start'),'start',hm(start),'type="time"')}
       ${field(tr('Окончание','End'),'end',hm(item?.end===1440?0:item?.end??start+45),'type="time"')}
     </div>
-    <div class="formNote">${icon('fan')}<span id="prepNotice">${tr('Подготовка с ','Preheating from ')}${prepAt(start)}</span></div>
+    <div class="formNote">${icon('fan')}<span id="prepNotice">${tr('Подготовка с ','Preparation starts at ')}${prepAt(start)}</span></div>
     <small>${tr('Время окончания 00:00 означает полночь в конце дня.','An end time of 00:00 means midnight at the end of this day.')}</small>`
 }
 
@@ -113,7 +113,7 @@ export function dialogContent(s, op, id, room) {
   }[op]
   let content
   if(restore){
-    content=tr('Текущие аудитории и расписание будут заменены данными из файла.','This replaces all rooms and classes with the backup.')
+    content=tr('Из файла будут восстановлены аудитории, занятия и сохранённые правила.','This restores rooms, classes and any saved rules from the backup.')
   }else if (remove) {
     content=lesson?`${esc(item.title)} · ${esc(item.room)} · ${dayName(item.day)} · ${hm(item.start)}–${hm(item.end)}`:
       `${esc(item.id)} · ${esc(loc(item))}`

@@ -10,10 +10,10 @@ const {createInterface}=require('node:readline')
 const out=path.resolve('test-results')
 fs.mkdirSync(out,{recursive:true})
 const folder=fs.mkdtempSync(path.join(out,'ui-'))
-const db=path.join(folder,'schedule.sqlite3')
+let db=path.join(folder,'schedule.sqlite3')
 const errors=[]
 let server,browser,url
-const exe=process.argv[2]
+const exe=process.argv.slice(2).find(arg=>!arg.startsWith('--'))
 async function start(){
   server=spawn(exe||'python',[...(exe?[]:['app.py']),'--port','0','--db',db],
     {windowsHide:true,stdio:['ignore','pipe','inherit']})
@@ -67,6 +67,11 @@ async function test(){
     await page.evaluate(()=>document.fonts.ready)
   }
   await open()
+  if(process.argv.includes('--climate')){
+    await require('./climate.cjs')(page,url)
+    assert.deepEqual(errors,[])
+    return
+  }
   await axe('map')
   await mode('A102','prep')
   assert.equal(await page.locator('.room').count(),6)
@@ -221,6 +226,14 @@ async function test(){
   assert.equal(await p.locator('.className img').count(),0)
   assert.deepEqual(errors,[])
   console.log('PASS English, energy, 13 viewport sizes, mobile editor, escaped HTML, accessibility')
+  await p.close()
+  await stop()
+  db=path.join(folder,'climate.sqlite3')
+  await start()
+  const climatePage=await context.newPage()
+  climatePage.on('pageerror',e=>errors.push(String(e)))
+  await require('./climate.cjs')(climatePage,url)
+  assert.deepEqual(errors,[])
 }
 test().catch(async e=>{
   console.error(e,errors)

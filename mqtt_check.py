@@ -27,13 +27,18 @@ def run():
             id="T1", building="T", floor=1, acKw=1.5, lightKw=0.1, temp=18)))
         with LocalServer(0, store) as server:
             replies = Queue()
+            notifications = Queue()
             device = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
             device.username_pw_set("test", "local-only")
-            device.on_message = lambda c, userdata, msg: replies.put(json.loads(msg.payload))
+            def handle_message(c, userdata, msg):
+                channel = replies if msg.topic == "sunshift/cmd/T1" else notifications
+                channel.put(json.loads(msg.payload))
+            device.on_message = handle_message
             server.client = server.bridge.run()
             device.connect("127.0.0.1", int(os.environ["MQTT_PORT"]))
             device.loop_start()
             device.subscribe("sunshift/cmd/T1")
+            device.subscribe("sunshift/maintenance/tickets", 1)
             thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
             thread.start()
 
@@ -50,12 +55,12 @@ def run():
                 finally:
                     with_connection.close()
 
-            def exchange(expected, **extra):
+            def exchange(expected, outside=12, **extra):
                 reading = dict(temp=17.2, remoteTemp=19.7, powerKw=0.62, motion=False,
                                acOn=False, lightOn=False)
                 reading.update(extra)
                 for _ in range(45):
-                    device.publish("sunshift/power", '{"solar":10,"base":2}')
+                    device.publish("sunshift/power", json.dumps(dict(solar=10,base=2,outdoor=outside)))
                     device.publish("sunshift/sensor/T1", json.dumps(reading))
                     try:
                         response = replies.get(timeout=0.15)
@@ -66,8 +71,9 @@ def run():
                 raise RuntimeError(f"Expected {expected}, got {api('live')}")
 
             try:
-                off = {"heat": False, "light": False, "class": False, "target": None}
-                prep = dict(off, heat=True, target=22)
+                off = {"heat": False, "light": False, "class": False, "target": None,
+                       "cool": False, "ac": False, "hvac": "off"}
+                prep = dict(off, heat=True, ac=True, hvac="heat", target=22)
                 occupied = dict(prep, light=True, target=21, **{"class": True})
                 snapshot = exchange(off)
                 room = snapshot["rooms"][0]
@@ -78,6 +84,21 @@ def run():
                 assert updated["revision"] == 3
                 prepared = exchange(prep)
                 assert not prepared["rooms"][0]["ac"] and prepared["rooms"][0]["requestedAc"]
+                assert exchange(off, windowOpen=True)["rooms"][0]["block"] == "window"
+                pair = exchange(off, windows=[True, True])["rooms"][0]
+                assert pair["windows"] == [True, True]
+                assert not exchange(off, windows=[False, True])["rooms"][0]["requestedAc"]
+                assert exchange(prep, windows=[False, False])["rooms"][0]["requestedAc"]
+                exchange(prep, windowOpen=False)
+                assert exchange(off, outside=25)["rooms"][0]["block"] == "weather"
+                exchange(dict(off, cool=True, ac=True, hvac="cool", target=24), outside=29)
+                exchange(prep, outside=12)
+                device.publish("sunshift/meter/T1", '{"powerKw":5.8}')
+                device.publish("sunshift/meter/T1", '{"powerKw":0.62}')
+                alarm = notifications.get(timeout=5)
+                assert alarm["event"] == "created" and alarm["evidence"]["high"]
+                assert len(api("tickets")) == 1
+                print("PASS window lockout, climate pause, cooling and immediate transient peak notification")
                 clock.now.return_value = datetime(2026, 12, 18, 9, 45)
                 exchange(occupied, acOn=True)
                 clock.now.return_value = datetime(2026, 12, 18, 10, 30)
@@ -95,8 +116,9 @@ def run():
                     start = time.monotonic()
                     while time.monotonic()-start < 30 and not done.is_set():
                         device.publish("sunshift/sensor/T1", json.dumps(
-                            dict(remoteTemp=20.2, powerKw=0.62, motion=True, acOn=True, lightOn=True)))
-                        device.publish("sunshift/power", '{"solar":10,"base":2}')
+                            dict(remoteTemp=20.2, powerKw=0.62, motion=True, acOn=True, lightOn=True,
+                                 humidity=49, windows=[False, False])))
+                        device.publish("sunshift/power", '{"solar":10,"base":2,"outdoor":12,"humidity":65}')
                         time.sleep(1)
             finally:
                 server.shutdown()

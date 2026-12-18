@@ -1,5 +1,7 @@
 import {tr,esc,icon,hm,num,unit,status,mode,loc,pill,onOff,dayName,dayOptions,options,button,iconButton} from './ui.js'
 
+import {weatherPanel,climateLabel} from './weather.js'
+
 export function sectors(rooms) {
   const groups=[]
   for (const room of rooms) {
@@ -63,14 +65,29 @@ function device(name, value) {
   return `<span class="device ${value==null?'unknown':value?'enabled':'disabled'}" title="${label} · ${onOff(value)}">${icon(name)}<span class="srOnly">${label} </span><span>${value==null?'?':onOff(value)}</span></span>`
 }
 
-function roomCell(room, selected) {
+function paneControls(room,compact=false,live=false){
+  if(!room.windows)return ''
+  return room.windows.map((open,i)=>{
+    if(live){
+      const title=esc(room.id)+' · '+tr('Окно ','Window ')+(i+1)+' · '+(open?tr('Открыто','Open'):tr('Закрыто','Closed'))
+      return `<span class="pane readonly${open?' opened':''}" role="img" aria-label="${title}" title="${title}"><i></i></span>`
+    }
+    const title=esc(room.id)+' · '+(open?tr('Закрыть окно ','Close window '):tr('Открыть окно ','Open window '))+(i+1)
+    const attrs=`data-id="${esc(room.id)}" data-pane="${i+1}" aria-label="${title}" title="${title}" aria-pressed="${open}"`
+    return button('window',compact?String(i+1):'<i></i>',compact?(open?'openWindow':'window'):'',
+      (compact?'paneSwitch':'pane')+(open?' opened':''),attrs)
+  }).join('')
+}
+
+function roomCell(room, selected, live) {
   const kind=mode(room)
   const title=`${room.id}, ${status(kind)}, ${num(room.temp)} °C, ${num(room.kw,2)} ${unit()}, ${tr('кондиционер','AC')} ${onOff(room.ac)}, ${tr('свет','lights')} ${onOff(room.light)}`
-  return `<button class="room ${kind}" data-action="selectRoom" data-id="${esc(room.id)}" title="${esc(title)}" aria-pressed="${selected}">
+  return `<div class="roomSlot${room.windowOpen?' ventilating':''}${room.failure?' stalled':''}"><button class="room ${kind}" data-action="selectRoom" data-id="${esc(room.id)}" title="${esc(title)}" aria-pressed="${selected}">
     <span class="roomHead"><strong>${esc(room.id)}</strong>${pill(!room.online&&room.mode!=='idle'?room.mode:kind)}</span>
     <span class="measures"><b>${num(room.temp)}<small>°C</small></b><span>${icon('bolt')}${room.kwSource==='estimate'?'≈':''}${num(room.kw,2)} ${unit()}</span></span>
-    <span class="devices">${room.online?device('fan',room.ac)+device('light',room.light):pill('offline')}</span>
-  </button>`
+    <span class="devices">${room.online?device('fan',room.ac)+device('light',room.light):pill('offline')}
+      ${room.failure?`<span class="windowFlag">${icon('warning')}</span>`:room.windowOpen?`<span class="windowFlag">${icon('openWindow')}${room.windows?.filter(Boolean).length||''}</span>`:''}</span>
+  </button>${room.windows?`<div class="panePair">${paneControls(room,false,live)}</div>`:''}</div>`
 }
 
 function floor(s) {
@@ -83,8 +100,8 @@ function floor(s) {
     `<select id="sector" aria-label="${tr('Этаж','Floor')}">${options(groupNames,index)}</select>`
   const rows=sector.rooms.map(info=>s.frame.rooms.find(r=>r.id===info.id))
   const add=tr('Добавить аудиторию','Add room')
-  const cells=Array.from({length:6},(_,i)=>rows[i]?roomCell(rows[i],rows[i].id===s.room):
-    button('addRoom',add,'add','room unassigned'))
+  const cells=Array.from({length:6},(_,i)=>rows[i]?roomCell(rows[i],rows[i].id===s.room,s.plan.live):
+    '<div class="roomSlot">'+button('addRoom',add,'add','room unassigned')+'</div>')
   return `<section class="panel floor">
     <div class="floorTop"><div>${icon('building')}${locations}</div>
     <div class="legend">${['class','prep','idle','manual'].map(k=>pill(k)).join('')}</div></div>
@@ -96,7 +113,7 @@ function floor(s) {
         ${architecture()}
       </div>
     </div>
-    <div class="floorFoot"><span>${icon('info')}${tr('Условная схема этажа','Illustrative floor plan')}</span>
+    <div class="floorFoot"><span>${icon('info')}${s.plan.live?tr('Условная схема этажа','Illustrative floor plan'):tr('Нажмите на окно, чтобы открыть его','Click a window to open it')}</span>
     ${button('addRoom',add,'add','link')}</div>
   </section>`
 }
@@ -105,7 +122,7 @@ function metrics(s,r){
   const source = {remote:tr('Датчик пульта','AC remote'),sensor:tr('Датчик ESP32','ESP32 sensor'),simulated:tr('Пульт · модель','Simulated remote')}
   const power = {meter:tr('Счётчик','Meter'),estimate:tr('По номиналу','Rated estimate'),simulated:tr('Модель нагрузки','Simulated load')}
   return `<div class="readings">
-    <div><span>${icon('temp')}${tr('Температура','Temperature')}</span><b>${num(r.temp)} °C</b><small>${source[r.tempSource]||'—'}</small></div>
+    <div><span>${icon('temp')}${tr('Температура','Temperature')}</span><b>${num(r.temp)} °C</b><small>${source[r.tempSource]||'—'}${r.humidity!=null?`<span class="rh">${icon('drop')}${num(r.humidity,0)}%</span>`:''}</small></div>
     <div><span>${icon('bolt')}${tr('Мощность','Power')}</span><b>${num(r.kw,2)} ${unit()}</b><small>${power[r.kwSource]||'—'}</small></div>
   </div>`
 }
@@ -116,7 +133,7 @@ function stages(lesson, frame, live) {
   const span=lesson.end-lesson.start
   const position=t<lesson.start?Math.max(0,50-(lesson.start-t)*50/30):50+(t-lesson.start)*50/span
   return `<div class="stages" style="--progress:${position}%">
-    ${[[lesson.start-30,tr('Подготовка','Preheat')],[lesson.start,tr('Начало','Start')],[lesson.end,tr('Конец','End')]].map(([time,label])=>
+    ${[[lesson.start-30,tr('Подготовка','Prepare')],[lesson.start,tr('Начало','Start')],[lesson.end,tr('Конец','End')]].map(([time,label])=>
       `<span class="${time<=t?'passed':''}">${live||time===1440?`<b>${hm(time)}</b>`:button('jump',hm(time),'','timeLink',`data-time="${time}" title="${tr('Перейти к ','Go to ')}${hm(time)}"`)}<small>${label}</small></span>`).join('')}
   </div>`
 }
@@ -130,14 +147,22 @@ function detail(s) {
   const next=lessons.find(l=>l.day===f.day && l.start>f.minute)
   const lesson=current||next
   const states=[
-    ['fan',tr('Кондиционер','Air conditioning'),r.ac,onOff(r.ac),r.requestedAc],
+    ['fan',tr('Кондиционер','Air conditioning'),r.ac,r.ac&&!s.plan.live?climateLabel(r.hvac):onOff(r.ac),r.requestedAc],
     ['light',tr('Освещение','Lighting'),r.light,onOff(r.light),r.requestedLight],
     ['motion',tr('Движение','Motion'),r.motion,r.motion==null?'—':r.motion?tr('Есть','Detected'):tr('Нет','None')]
   ]
   const auto=['class','prep'].includes(r.mode)
   const manual=r.mode==='manual'
-  const message=manual?tr(`Без движения ${Math.floor(r.idleSeconds/60)} мин. Отключение после 10 минут простоя.`,`Idle for ${Math.floor(r.idleSeconds/60)} min. AC stops after 10 minutes without motion.`)
-    :r.mode==='prep'&&current?tr(`До занятия ${(current.start-f.minute+1440)%1440} мин. Подготовка началась за 30 минут до пары.`,`Class starts in ${(current.start-f.minute+1440)%1440} min. Preheating started 30 minutes early.`)
+  const forecast=!s.plan.live&&r.nextMinute>f.minute?`${tr('К','By')} ${hm(r.nextMinute)} → ${num(r.nextTemp)} °C.`:''
+  const message=r.block==='stalled'?tr(
+    `Кондиционер остановлен. ${num(r.failure.initial)} → ${num(r.failure.final)} °C за ${Math.round(r.failure.seconds/60)} мин. Минимум ${num(r.failure.minimum)} °C.`,
+    `AC stopped. ${num(r.failure.initial)} → ${num(r.failure.final)} °C in ${Math.round(r.failure.seconds/60)} min. Minimum ${num(r.failure.minimum)} °C.`)
+    :r.block==='window'?tr('Окно открыто. Кондиционер отключён. ','Window open. AC disabled. ')+forecast
+    :r.monitoring?tr(`Проверка ${r.monitoring.minutes}/${s.plan.rules.minutes} мин. Изменение ${num(r.monitoring.change,2)} °C. `,`Checking ${r.monitoring.minutes}/${s.plan.rules.minutes} min. Change ${num(r.monitoring.change,2)} °C. `)+forecast
+    :r.blind&&r.windowOpen?tr('Нет сигнала окна. ','Window sensor offline. ')+forecast
+    :r.block==='weather'?tr('Автозапуск на паузе. Уличная температура в заданном диапазоне.','Automatic AC paused. Outside temperature is within the configured range.')
+    :manual?tr(`Без движения ${Math.floor(r.idleSeconds/60)} мин. Отключение после 10 минут простоя.`,`Idle for ${Math.floor(r.idleSeconds/60)} min. AC stops after 10 minutes without motion.`)
+    :r.mode==='prep'&&current?tr(`До занятия ${(current.start-f.minute+1440)%1440} мин. Подготовка началась за 30 минут до пары.`,`Class starts in ${(current.start-f.minute+1440)%1440} min. Preparation starts 30 minutes early.`)
     :r.mode==='class'&&current?tr(`До конца пары ${current.end-f.minute} мин. Свет останется включённым.`,`Class ends in ${current.end-f.minute} min. Lights stay on until then.`)
     :tr('Вне занятий кондиционер отключится после 10 минут без движения.','Outside class, AC shuts off after 10 minutes without motion.')
   return `<aside class="panel detail">
@@ -146,14 +171,18 @@ function detail(s) {
     <div class="stateList">${states.map(([ic,label,val,display,command])=>`<div>
       ${icon(ic)}<span>${label}${ic==='fan'&&r.target?` · ${r.target}°`:''}</span>
       <b class="${val?'positive':''}">${display}</b>
-      ${s.plan.live && command!=null?`<small>${tr('Команда','Command')} · ${onOff(command)}</small>`:''}
-    </div>`).join('')}</div>
+      ${s.plan.live && command!=null?`<small>${tr('Команда','Command')} · ${ic==='fan'&&command?climateLabel(r.hvac):onOff(command)}</small>`:''}
+    </div>`).join('')}
+    <div class="windowRow">${icon(r.windowOpen?'openWindow':'window')}<span>${tr('Окна','Windows')}</span>
+      ${s.plan.live?`<b>${r.windowOpen==null?tr('Нет данных','Unknown'):r.windowOpen?tr('Открыто','Open'):tr('Закрыто','Closed')}</b>`:
+        `<span class="windowBtns">${paneControls(r,true)}</span>${button('sensors',r.blind?tr('Без датчика','No sensor'):tr('Датчики','Sensors'),'rules','link')}`}
+    </div></div>
     <div class="upcoming"><div>${icon('calendar')}<span>${r.mode==='class'?tr('Сейчас','Now'):tr('Следующее занятие','Next class')}</span>
       ${iconButton(lesson?'editLesson':'addLesson',lesson?tr('Изменить занятие','Edit class'):tr('Добавить занятие','Add class'),lesson?'edit':'add',`data-id="${lesson?.id||''}" data-room="${esc(r.id)}"`)}
     </div>
     ${lesson?`<div class="className"><b>${esc(lesson.title)}</b><span>${lesson.day!==f.day?dayName(lesson.day,true)+' ':''}${hm(lesson.start)}–${hm(lesson.end)}</span></div>${stages(lesson,f,s.plan.live)}`:`<p>${tr('Сегодня больше нет занятий','No more classes today')}</p>`}
     </div>
-    <div class="explain">${r.online?message:tr('Телеметрия недоступна. Команды приостановлены.','No recent telemetry. Commands are suspended.')}</div>
+    <div class="explain ${r.block==='window'||r.block==='stalled'?'attention':''}">${r.online?message:tr('Телеметрия недоступна. Команды приостановлены.','No recent telemetry. Commands are suspended.')}</div>
     ${s.plan.live?`<small>${r.online?tr('Показания получены ','Last reading ')+r.age+tr(' с назад','s ago'):tr('Ожидание показаний','Waiting for readings')}</small>`:
       `<div class="actions">${button('motion',tr('Движение','Motion'),'motion','btn',r.motion?'disabled':'')}${auto?
         button('addLesson',tr('Занятие','Class'),'add','btn',`data-room="${esc(r.id)}"`):
@@ -176,7 +205,7 @@ export function timeBar(s) {
 
 export function mapTitle(s) {
   return `<div class="pageHead"><h1>${tr('Карта аудиторий','Room map')}</h1>${s.plan.live?'':`<span class="timeCopy">${icon('clock')}<b id="timeCopy">${hm(s.time)}</b></span>`}
-    <div class="tools">${s.plan.live?`<b>${dayName(s.frame.day)}, ${hm(s.frame.minute)}</b>`:
+    <div class="tools weatherTools">${weatherPanel(s)}${s.plan.live?`<b>${dayName(s.frame.day)}, ${hm(s.frame.minute)}</b>`:
      `<label class="selectDay">${icon('calendar')}<select id="day" aria-label="${tr('День недели','Weekday')}">${dayOptions(s.day)}</select></label>${weatherSwitch(s)}`}
     </div></div>`
 }

@@ -186,7 +186,8 @@ class LiveTests(Fixture):
 
     def test_repeated_on_and_sensor_reset(self):
         for n in range(0, 1202):
-            self.sensor(n, acOn=True, lightOn=False, motion=n == 500)
+            # At the thermostat target, isolate occupancy from the no-progress guard.
+            self.sensor(n, temp=21, acOn=True, lightOn=False, motion=n == 500)
             room = self.room(n)
             self.assertEqual(room["requestedAc"], n <= 1100)
         self.assertEqual(room["kwSource"], "estimate")

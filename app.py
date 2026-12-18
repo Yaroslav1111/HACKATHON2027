@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from database import ROOT, Store, Problem, integer
 from engine import Simulation
 from live import Bridge
+from maintenance import Maintenance
 
 PUBLIC = ROOT / "web"
 MIME = {".css": "text/css", ".html": "text/html", ".js": "text/javascript",
@@ -24,10 +25,13 @@ ASSETS["/"] = ASSETS["/index.html"]
 
 
 class LocalServer(ThreadingHTTPServer):
-    def __init__(self, port, store):
-        super().__init__(("127.0.0.1", port), Handler)
+    allow_reuse_address = os.name != "nt"
+
+    def __init__(self, port, store, handler=None):
+        super().__init__(("127.0.0.1", port), handler or Handler)
         self.store = store
-        self.bridge = Bridge(store.read()) if store.live else None
+        self.desk = Maintenance(store)
+        self.bridge = Bridge(store.read(), self.desk) if store.live else None
         self.client = None
         self.last_tick = -10
         self.cache_lock = Lock()
@@ -43,12 +47,17 @@ class LocalServer(ThreadingHTTPServer):
         plan = self.store.read()
         if plan["revision"] != data.get("revision"):
             raise Problem("stale", 409)
-        key = plan["revision"], day, weather, events
+        outdoor = data.get("outdoor", 12)
+        humidity, clouds, cloud_start = data.get("humidity", 55), data.get("clouds"), data.get("cloudStart", 555)
+        key = json.dumps([plan["revision"], day, weather, events, outdoor, humidity, clouds, cloud_start])
         with self.cache_lock:
             if self.key != key:
-                self.cached = Simulation(plan, day, weather, events)
+                self.cached = Simulation(plan, day, weather, events, outdoor, humidity, clouds, cloud_start)
                 self.key = key
-            return dict(revision=plan["revision"], **self.cached.frame(minute))
+            frame = self.cached.frame(minute)
+            if data.get("preview") is not True:
+                self.desk.simulation(frame, plan["rules"])
+            return dict(revision=plan["revision"], tickets=self.desk.list(), **frame)
 
     def change(self, data):
         with self.command_lock:
@@ -67,6 +76,8 @@ class LocalServer(ThreadingHTTPServer):
             if self.bridge.plan["revision"] != plan["revision"]:
                 self.bridge.configure(plan)
             self.bridge.tick(self.client)
+            if self.bridge.online:
+                self.desk.publish(self.client)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -90,9 +101,11 @@ class Handler(BaseHTTPRequestHandler):
     def allowed(self):
         host = self.headers.get("Host", "")
         port = self.server.server_port
+        entry = (self.command == "GET" and urlsplit(self.path).path in ("/", "/index.html")
+                 and self.headers.get("Sec-Fetch-Mode") == "navigate")
         return (host in (f"127.0.0.1:{port}", f"localhost:{port}") and
-                self.headers.get("Origin", "http://"+host) == "http://"+host and
-                self.headers.get("Sec-Fetch-Site") != "cross-site")
+                (entry or (self.headers.get("Origin", "http://"+host) == "http://"+host and
+                           self.headers.get("Sec-Fetch-Site") != "cross-site")))
 
     def do_GET(self):
         if not self.allowed():
@@ -103,6 +116,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(file.read_bytes(), MIME[file.suffix])
         if path == "/api/plan":
             return self.send(dict(live=self.server.store.live, **self.server.store.read()))
+        if path == "/api/tickets":
+            return self.send(self.server.desk.list())
         if path == "/api/live":
             bridge = self.server.bridge
             if not bridge:
@@ -111,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
             if not snapshot:
                 clock = datetime.now()
                 snapshot = bridge.decide(monotonic(), clock.isoweekday(), clock.hour*60+clock.minute)
-            return self.send(snapshot)
+            return self.send(dict(snapshot, tickets=self.server.desk.list()))
         self.send({"error": "missing"}, status=404)
 
     def do_POST(self):
@@ -128,8 +143,12 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem("invalid")
             if self.path == "/api/plan":
                 return self.send(dict(live=self.server.store.live, **self.server.change(data)))
+            if self.path == "/api/tickets":
+                return self.send(self.server.desk.change(data))
             if self.path == "/api/simulate":
                 return self.send(self.server.simulate(data))
+            if self.path == "/api/ideas" and hasattr(self.server, "preview"):
+                return self.send(self.server.preview.add(data), status=201)
             raise Problem("missing", 404)
         except Problem as exc:
             self.send({"error": exc.code}, status=exc.status)

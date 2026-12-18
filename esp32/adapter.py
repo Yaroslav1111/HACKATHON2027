@@ -10,9 +10,10 @@ class Adapter:
         self.skip = False
         self.values = {}
 
-    def command(self, ac, light, target):
+    def command(self, ac, light, target, hvac=None):
         # Desired state only. Never use it as a measured response.
-        request = {"ac": ac, "light": light, "target": target, "leaseMs": 10000}
+        request = {"ac": ac, "light": light, "target": target, "leaseMs": 10000,
+                   "hvac": hvac or ("heat" if ac else "off")}
         self.uart.write((json.dumps(request) + "\n").encode())
 
     def poll(self, now):
@@ -33,16 +34,17 @@ class Adapter:
                 continue
             if not isinstance(fields, dict):
                 continue
-            for key in ("remoteTemp", "acOn", "lightOn", "powerKw", "manual"):
+            for key in ("remoteTemp", "humidity", "acOn", "lightOn", "powerKw", "manual", "windowOpen"):
                 if key not in fields:
                     continue
                 val = fields[key]
                 if key == "manual":
                     ok = val in ("on", "off")
-                elif key in ("acOn", "lightOn"):
+                elif key in ("acOn", "lightOn", "windowOpen"):
                     ok = type(val) is bool
                 else:
-                    ok = type(val) in (float, int) and 0 <= val <= (60 if key == "remoteTemp" else 1000)
+                    maximum = 60 if key == "remoteTemp" else 100 if key == "humidity" else 1000
+                    ok = type(val) in (float, int) and 0 <= val <= maximum
                 if ok:
                     self.values[key] = (now, val)
         if len(self.buffer) > 384:

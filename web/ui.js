@@ -19,7 +19,7 @@ export const dayName = (n, short=false) => (short
   : tr('Понедельник Вторник Среда Четверг Пятница Суббота Воскресенье','Monday Tuesday Wednesday Thursday Friday Saturday Sunday')
 ).split(' ')[n-1]
 export const status = mode => ({
-  class:tr('Занятие','In class'), prep:tr('Подготовка','Preheating'), idle:tr('Свободно','Free'),
+  class:tr('Занятие','In class'), prep:tr('Подготовка','Preparing'), idle:tr('Свободно','Free'),
   manual:tr('Вручную','Manual'), offline:tr('Нет связи','Offline')
 })[mode]
 export const unit = () => tr('кВт','kW')
@@ -39,6 +39,16 @@ export const iconButton = (action, label, iconName, attrs='') =>
   button(action,'',iconName,'iconBtn',`title="${esc(label)}" aria-label="${esc(label)}" ${attrs}`)
 
 const shapes = {
+  drop:'<path d="M12 2C10 6 5 10 5 15a7 7 0 0 0 14 0c0-5-5-9-7-13Z"/><path d="M9 15q0 2 2 3"/>',
+  window:'<rect x="4" y="3" width="16" height="17" rx="1"/><path d="M12 3v17M4 11h16M2 21h20"/>',
+  openWindow:'<path d="M4 4h16v16H4zM12 4v16M12 4l6-2v20l-6-2M2 21h8M4 12h8"/>',
+  wrench:'<path d="M14 6a5.4 5.4 0 0 0-1 5L3 19a1.8 1.8 0 0 0 2.5 2.5l9-9A5.5 5.5 0 0 0 21 6l-4 3-2-2 3-4a5 5 0 0 0-4 3Z"/>',
+  moon:'<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/>',
+  bell:'<path d="M5 9a7 7 0 0 1 14 0c0 6 2 6 2 8H3c0-2 2-2 2-8m4 11q3 4 6 0"/>',
+  rules:'<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/>',
+  snow:'<path d="M12 2v20m-3-18 3 3 3-3m-6 16 3-3 3 3M3 7l18 10M3 17 21 7M7 5v4L3 10m14-5v4l4 1M7 19v-4l-4-1m14 5v-4l4-1"/>',
+  heat:'<path d="M5 20c-6-8 6-8 0-16m7 16c-6-8 6-8 0-16m7 16c-6-8 6-8 0-16"/>',
+  warning:'<path d="M10.2 4 2 18q-1 2 1.5 2h17q2.5 0 1.5-2L13.8 4q-1.8-3-3.6 0ZM12 9v4m0 3v.1"/>',
   map:'<path d="M3 3h18v18H3zM3 13h5m3 0h10M13 3v6m0 4v3m0 3v2"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 14h2m3 0h1m3 0h1M7 17h2m3 0h1"/>',
   chart:'<path d="M3 3v17a1 1 0 0 0 1 1h17M7 16v-4m5 4V6m5 10V9"/>',
