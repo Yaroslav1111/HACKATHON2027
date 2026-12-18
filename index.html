@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sunshift · Campus Energy</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f6ee;color:#173c32;font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1160px;margin:auto;padding:22px 4% 50px}
+header,section,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #bfcac0;padding-bottom:16px}header b{font-size:23px;letter-spacing:-1px}
+header b:before{content:"☀";color:#ad5900;margin-right:8px;font-size:28px}
+small,summary{font-size:14px;color:#50665e}h1{font-size:clamp(30px,4vw,48px);letter-spacing:-.05em;line-height:1.1;margin:28px 0 8px}
+h2{font-size:21px;letter-spacing:-.03em;margin:20px 0 12px}p{margin:6px 0 18px}
+section{background:#133e34;color:white;padding:22px;border-radius:14px;align-items:start}
+section>div{flex:1;min-width:230px}section small{color:#cee1d6}
+button{background:#285348;color:white;border:1px solid #78948c;padding:9px 16px;font:inherit;cursor:pointer;border-radius:7px}
+button[aria-pressed=true]{background:#ffda66;color:#183729;border-color:#ffda66}
+input{accent-color:#ecb332;cursor:pointer}input[type=range]{width:100%;margin:15px 0 0}
+strong{font-size:25px;letter-spacing:-.04em}#clock{color:#ffda66}
+.track{height:9px;background:#527067;margin:11px 0 7px;border-radius:10px;overflow:hidden}
+#bar{height:100%;background:#ffda66}
+table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}
+td,th{padding:11px 12px;border-bottom:1px solid #d4dcd1}th{font-weight:500;color:#486358;font-size:13px;background:#e6ebe1}
+td:first-child{font-weight:700}td b{color:#086848}td em{background:#ffea9d;padding:3px 7px;border-radius:4px;font-style:normal}
+input[type=checkbox]{width:19px;height:19px;vertical-align:middle;accent-color:#136448}
+.scroll{overflow:auto}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+article{border-top:3px solid #32765d;padding-top:9px}article strong,article small{display:block}article strong{margin:4px 0}
+details{margin-top:24px}summary{cursor:pointer;font-weight:600}#note{color:#395e51;margin-top:12px}
+@media(max-width:700px){.stats{grid-template-columns:1fr}section>div{min-width:100%}td,th{padding:9px 8px}header small{font-size:12px}}
+</style>
+<main>
+<header><b>Sunshift</b><small>CIU &nbsp; / &nbsp; Campus Energy &nbsp; · &nbsp; Simulation</small></header>
+<h1>Warm rooms before class</h1>
+<p>Block A · Six classrooms · Friday morning, 09:00–11:00</p>
+<section>
+<div><div class="row"><label for="time">Campus time</label><strong id="clock"></strong></div>
+<input id="time" type="range" min="0" max="115" step="5" value="15">
+<div class="row"><small>09:00</small><small>10:55</small></div></div>
+<div><div class="row"><span>Solar power</span><strong id="power"></strong></div>
+<div class="track"><div id="bar"></div></div><small id="load"></small></div>
+<div><p style="margin:0 0 8px">Weather from 09:15</p>
+<button id="sun">Sunny</button> <button id="cloud">Cloud cover</button></div>
+</section>
+<p id="note" aria-live="polite">Loading timetable…</p>
+<div class="row"><h2>Classroom controls</h2><small>Toggle motion to simulate someone staying after class.</small></div>
+<div class="scroll"><table><thead><tr><th>Room</th><th>Class / next start</th><th>Temp.</th><th>Heating</th><th>Lights</th><th>Motion</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="row"><h2>Two-hour impact</h2><small>Estimated · Same weather and timetable in both runs</small></div>
+<div id="stats" class="stats"></div>
+<details><summary>Model assumptions &amp; baseline</summary>
+<p>All data is simulated. Each motion switch applies to the full morning. During class the lights stay on even if everyone sits still. Outside class they follow motion. In the baseline, stillness turns lights off for five minutes every 15 minutes and heating stays enabled for 30 minutes after class.</p>
+<p>Solar output starts at 10 kW and falls to 2 kW under cloud cover. Other loads use 2 kW, each heater 1.5 kW and each light circuit 0.1 kW. Occupied rooms can draw grid power. Surplus solar heats rooms up to 30 minutes early, earliest class first. Heating restarts below 21°C and stops at 22°C.</p>
+<p>Every five minutes a heater adds 0.85°C, capped at 22°C. Rooms lose 1.5% of the temperature difference to 12°C outdoors. Cold time sums occupied room-minutes below 20°C. Grid imports exclude exports. No tariffs, carbon factors or real equipment are connected.</p></details>
+</main>
+<script src="model.js"></script>
+<script>
+const el = id => document.getElementById(id)
+const fmt = t => new Date((540+t)*60000).toISOString().slice(11,16)
+const moving = new Set()
+let rooms, solar = 10
+function render(){
+  const args = [rooms,solar,15,[...moving]]
+  const run = simulate(...args), base = simulate(...args,false).at(-1)
+  const f = run[+el('time').value/5], end = run.at(-1)
+  el('clock').textContent = fmt(f.t)
+  el('power').textContent = f.pv+' kW'
+  el('bar').style.width = f.pv*10+'%'
+  el('load').textContent = f.load.toFixed(1)+' kW demand · '+Math.max(0,f.load-f.pv).toFixed(1)+' kW from grid'
+  el('sun').setAttribute('aria-pressed',solar===10)
+  el('cloud').setAttribute('aria-pressed',solar===2)
+  const pre = f.rooms.filter(r=>r.mode==='Solar preheat').map(r=>r.id)
+  el('note').textContent = pre.length ? 'Surplus solar is warming '+pre.join(', ')+' before class.' :
+    f.pv < f.load ? 'Grid power keeps classes warm. Preheating is paused.' : 'No additional rooms need or can fit solar preheating.'
+  el('rows').innerHTML = f.rooms.map(r=>`<tr><td>${r.id}</td>
+    <td>${r.active?'<b>In class</b>':Number.isFinite(r.next)?'Next '+fmt(r.next):'Free'}</td>
+    <td>${r.temp.toFixed(1)}°C</td><td>${r.mode==='Solar preheat'?'<em>Solar preheat</em>':r.heat?'On':'Off'}</td>
+    <td>${r.active?'On · class':r.light?'On · motion':'Off'}</td>
+    <td><input aria-label="Motion in ${r.id}" type="checkbox" data-room="${r.id}" ${moving.has(r.id)?'checked':''}></td></tr>`).join('')
+  el('stats').innerHTML = [['grid','Grid imports','kWh'],['energy','Total electricity','kWh'],['cold','Cold classroom time','room-min']].map(([k,title,u])=>{
+    const n = k==='cold'?0:2
+    const delta = Math.abs(base[k]-end[k]).toFixed(n)
+    const change = +delta ? delta + (base[k]>end[k]?' less':' more') : 'unchanged'
+    return `<article>${title}<strong>${end[k].toFixed(n)} ${u}</strong><small>Baseline ${base[k].toFixed(n)} · ${change}</small></article>`
+  }).join('')
+}
+fetch('/rooms').then(r=>r.json()).then(data=>{
+  rooms=data
+  el('sun').onclick=()=>{solar=10;render()}
+  el('cloud').onclick=()=>{solar=2;render()}
+  el('time').oninput=render
+  el('rows').onchange=e=>{
+    const id=e.target.dataset.room
+    if(e.target.checked) moving.add(id)
+    else moving.delete(id)
+    render()
+    document.querySelector('[data-room="'+id+'"]').focus()
+  }
+  render()
+}).catch(()=>el('note').textContent='Timetable unavailable. Run python app.py and open http://127.0.0.1:8765.')
+</script>
+</html>
