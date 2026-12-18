@@ -1,48 +1,94 @@
-# HACKATHON2027
+# Sunshift · CIU Campus Energy
 
-Репозиторий команды из трёх разработчиков. Пока здесь только настройки совместной работы. Когда выберем стек, добавим команды установки, запуска и тестирования.
+**Track 02 · Campus Energy.** Sunshift prepares classrooms from the university timetable, keeps them comfortable during class and stops wasting electricity on empty or badly ventilated rooms.
 
-## Первый запуск Git
+The demo runs on one computer with no internet, no hardware and no accounts. Every number on screen is labelled as simulated.
 
-Каждый участник принимает приглашение GitHub и клонирует репозиторий один раз. Если папка уже есть, откройте её и пропустите клонирование.
+## Run it in one step
 
-```sh
-git clone https://github.com/Yaroslav1111/HACKATHON2027.git
-cd HACKATHON2027
-git config user.name "Ваше имя"
-git config user.email "Ваш подтверждённый email или GitHub noreply"
-```
+| You have | Do this |
+|---|---|
+| Windows | Double-click **`START_HERE_Windows.cmd`**. It opens `Sunshift.exe` if it is in the folder, otherwise Python. |
+| macOS | Double-click **`START_HERE_macOS.command`**. If macOS blocks it, right-click → Open. Needs Python 3.10+ (`python3`). |
+| Linux | Run **`./START_HERE_Linux.sh`**. Needs Python 3.10+. |
+| Any terminal | `python app.py --open` (or `python3`). The demo needs no pip packages. |
 
-## Как взять задачу
+Your browser opens at http://127.0.0.1:8765 and a short guided tour starts. Keep the server window open while you use it, and press Ctrl+C or close the window to stop it. If port 8765 is busy, Sunshift picks a free one and prints it.
 
-1. Откройте [Issues](https://github.com/Yaroslav1111/HACKATHON2027/issues), назначьте себя исполнителем и укажите, что должно работать к концу задачи.
-2. Обсудите с командой общие файлы и формат данных. Создайте ветку от свежей `main`. Замените `12-login` на номер и название своей задачи.
+Every section has a **?** button that explains what it does and which problem it solves. The **Tour** button in the header replays the tour. **RU** switches the interface to Russian.
 
-```sh
-git switch main
-git pull --ff-only
-git switch -c feat/12-login
-```
+## The problem
 
-3. Проверьте изменения, добавьте нужные файлы и отправьте ветку. В примере замените путь на свой.
+Classrooms are heated or cooled by hand or by fixed timers. Rooms are often still cold when class starts, and they keep running after everyone leaves. Air conditioning runs against open windows, and a weak unit can waste energy for weeks without anyone noticing.
 
-```sh
-git status
-git add -- path/to/file
-git diff --cached
-git commit -m "Добавить форму входа"
-git push -u origin HEAD
-```
+## What Sunshift does
 
-4. Создайте [Pull Request](https://github.com/Yaroslav1111/HACKATHON2027/compare) в `main`, укажите `Closes #12` и попросите одного из двух коллег проверить работу. После успешной проверки и одобрения выберите **Squash and merge** и удалите ветку на GitHub.
-5. Для следующей задачи снова начните с обновления `main`. Не отправляйте изменения напрямую в `main`.
+- **Follows the timetable.** AC starts 30 minutes before each class and stops when it ends, unless the next class follows. Lights stay on for the whole class and follow motion otherwise.
+- **Follows the weather.** Below 20 °C outside it heats, from 28 °C it cools, and in between automatic AC pauses. With spare solar power, preparation heats or cools one extra degree.
+- **Notices open windows without sensors.** Rooms have no window contacts. If the AC runs but the temperature barely moves towards the target for 30 minutes, Sunshift first shows *waiting for confirmation*, then stops the AC and explains why. Only a person pressing the AC button restarts it. After that restart it runs normally until the class ends or, outside class, until 10 minutes pass without motion.
+- **Opens maintenance tickets.** A stopped AC, a room above 5 kW or any draw at night (22:00–06:00) opens one ticket per room and problem, with the evidence.
+- **Measures the impact.** The Energy page compares a full simulated day with and without Sunshift: grid import and total electricity (environmental benefit) and class minutes in rooms that are too cold or too hot (student benefit).
 
-## Если возник конфликт
+## Two-minute demo
 
-Сначала закоммитьте свою работу в ветке задачи. Выполните `git fetch origin`, затем `git merge origin/main`. Согласуйте спорные строки с автором, уберите маркеры конфликта, выполните `git add` для исправленных файлов, затем `git merge --continue` и `git push`. Для отмены незавершённого слияния используйте `git merge --abort`.
+The demo starts on Friday at 09:15 with six rooms in Block A.
 
-## Что проверяется
+1. **Everyday use.** Select **A102**. Its Physics class starts at 09:30. Type `08:59`, press Enter, then **+1 min**. At 09:00 the AC starts preparing the room. At 09:30 the status changes to *In class* and the lights stay on without motion.
+2. **Open window.** Press reset (circular arrow), select A102 and click one of its windows. This is a scenario: Sunshift cannot see it. Press **+10 min**. The room card says *waiting for confirmation*. Press **+1 min** five times. At 09:30 the AC stops, the room shows a warning, and the timeline shows each step. A ticket appears under **Maintenance**. Press **Restart AC** to turn it back on.
+3. **What if it is warmer?** Click the outdoor weather and choose **Mild** (25 °C). Automatic AC pauses. Choose **Hot** (29 °C) and the rooms cool instead.
+4. **Impact.** Open **Energy** and compare the day with and without Sunshift.
+5. **Timetable.** Open **Timetable** and move a class. The map follows. Changes survive a restart.
 
-GitHub Actions проверяет изменения на ошибки пробелов и случайное добавление файлов с типичными именами секретов. Проверка не анализирует содержимое на наличие ключей и не запускает тесты приложения.
+To start over from the original data, use a new database file: `python app.py --db local-data/clean.sqlite3 --open`.
 
-Репозиторий публичный. Храните секреты локально в `.env`. В `.env.example` оставляйте только имена переменных и безопасные примеры. Если ключ попал на GitHub, сразу отзовите его.
+## Simulated results (one Friday, six rooms, clear sky)
+
+| Scenario | Baseline | Sunshift | Change |
+|---|---:|---:|---:|
+| 12 °C · class minutes below 20 °C | 78 | 0 | −78 |
+| 12 °C · grid import | 29.17 kWh | 29.00 kWh | −0.17 kWh |
+| 12 °C · total electricity | 56.72 kWh | 57.67 kWh | +0.95 kWh |
+| 25 °C · total electricity | 50.87 kWh | 49.65 kWh | −1.22 kWh |
+| 29 °C · class minutes above 26 °C | 29 | 0 | −29 |
+
+These are estimates from a simple model, not CIU measurements. In cold weather Sunshift spends slightly more electricity in total because it warms rooms before students arrive, but it buys less from the grid and students stop sitting in the cold. The baseline starts AC when class starts and leaves it on for 30 minutes after; its lights go out for 5 of every 15 class minutes without motion. The building base load is 2 kW. Model assumptions are listed under the chart on the Energy page.
+
+## Timetable and rooms
+
+- Pick a day and room on **Timetable**. The pencil edits, the bin deletes after confirmation. Clicking a room code jumps to the map.
+- **Rooms** sets the code, block, floor and rated AC and lighting power. Renaming a room moves its classes. Move or delete a room's classes before deleting the room.
+- Times are 24-hour. Classes in one room cannot overlap. An end time of 00:00 means midnight.
+- The floor map is illustrative. Floors with more than six rooms get extra sections.
+- Data is stored in SQLite at `%LOCALAPPDATA%\Sunshift\demo.sqlite3` on Windows or `~/.local/share/Sunshift/demo.sqlite3` elsewhere. Hardware mode uses `live.sqlite3`. `--db` sets another path.
+- **Export backup** saves rooms, classes and rules as JSON. **Restore** validates the file and asks before replacing data. Resetting the simulation clears demo tickets but keeps the timetable and rules.
+
+## Hardware mode
+
+`python app.py --mqtt` connects to an MQTT broker and controls ESP32 boards, one per room. Simulation controls are hidden in this mode. See [HARDWARE.md](HARDWARE.md).
+
+## Project structure
+
+| Part | Files |
+|---|---|
+| Web server and API | `app.py` |
+| Database | `database.py`, `schedule.sql` |
+| Shared rules (climate, power, open-window check) | `policy.py` |
+| Simulation and baseline comparison | `engine.py` |
+| Hardware bridge (MQTT) | `live.py` |
+| Maintenance tickets | `maintenance.py` |
+| Room controller firmware (MicroPython) | `esp32/` |
+| Interface, tour and ? explanations | `web/` |
+| Tests | `test_*.py`, `qa/` |
+
+## Checks and builds
+
+- `python -m unittest -v` tests the timetable, API, automation, open-window check, tickets and hardware bridge without devices.
+- Browser tests need Chrome and Node.js: `npm install --prefix qa --ignore-scripts`, then `node qa/browser.cjs`. Add `--climate` to run only the weather, window and ticket flow. `node qa/browser.cjs dist/Sunshift.exe` tests the Windows build.
+- `node qa/mqtt.cjs` runs a private MQTT broker on 127.0.0.1 and a virtual room. It needs `python -m pip install -r requirements.txt`.
+- `python dev.py --open` (or `dev.cmd`) reloads the page when files in `web/` change. `node qa/preview.cjs` tests it.
+- GitHub Actions runs all of the above on every pull request.
+- Windows build: `python -m pip install pyinstaller -r requirements.txt`, then `.\build-windows.ps1` in PowerShell. `python package.py` then assembles the submission folder `dist/Project` and `dist/Sunshift_Project.zip`.
+
+## Credits
+
+Manrope font under the [SIL Open Font License](web/manrope-license.txt). See README.txt for the AI and open-source tools used.

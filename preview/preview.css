@@ -1,0 +1,15 @@
+.ideaBtn {height:36px;border-radius:9px;padding:0 12px;background:#ffedb7;color:#624714;font-size:.94rem;gap:6px}
+.ideaBtn:hover {background:#ffdf84}
+.ideaBtn .icon {width:17px}
+#ideas textarea {width:100%;margin:7px 0 5px;min-height:100px;resize:vertical;color:inherit;font:500 1rem/1.5 Manrope,system-ui,sans-serif;border-radius:10px;border:1px solid #b4c5bf;padding:11px}
+#ideas textarea:focus {outline:2px solid var(--green);outline-offset:1px}
+#ideas label {font-weight:700}
+#ideas .ideaContext {font-weight:660;color:var(--green);margin-bottom:20px}
+#ideas .dialogActions {margin-top:16px;justify-content:space-between}
+#ideas [role=status] {font-weight:650;color:var(--green)}
+#ideas .recent:not(:empty) {margin-top:20px;padding-top:17px;border-top:1px solid var(--line);max-height:25vh;overflow:auto}
+.recent article {margin-top:12px;overflow-wrap:anywhere}
+.recent p {white-space:pre-wrap}
+.previewHint {position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;background:var(--forest);color:white;padding:9px 15px;border-radius:10px}
+@media (max-width:1080px){body:has(.ideaBtn) .connection {display:none}}
+@media (max-width:395px){.ideaBtn {padding:0 9px}.ideaBtn .icon {display:none}}

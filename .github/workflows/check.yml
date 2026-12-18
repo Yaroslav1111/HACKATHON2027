@@ -2,7 +2,7 @@ name: Repository checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, codex/campus-energy]
 
 permissions:
   contents: read
@@ -16,6 +16,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test schedule, controls and API
+        run: python3 -m unittest -v
       - name: Check whitespace and tracked local files
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -28,3 +30,38 @@ jobs:
             echo "::error::Remove local configuration or keys from Git"
             exit 1
           fi
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: qa/package-lock.json
+      - name: Install test dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          npm ci --prefix qa --ignore-scripts
+      - name: Browser flows, climate and maintenance
+        run: node qa/browser.cjs
+        env:
+          QA_OUT: qa-output
+      - name: MQTT bridge with a disposable local broker
+        run: node qa/mqtt.cjs
+      - name: Development preview
+        run: node qa/preview.cjs
+      - name: Keep screenshots and logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-results
+          path: qa-output
+          retention-days: 7

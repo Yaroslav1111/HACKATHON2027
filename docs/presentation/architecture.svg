@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 810" width="1440" height="810" role="img" aria-labelledby="title">
+<title id="title">Sunshift, proposed network for a campus pilot</title>
+<rect width="1440" height="810" rx="28" fill="#f3f6f5"/>
+<g font-family="Manrope, Segoe UI, sans-serif" fill="#163d35">
+  <text x="70" y="90" font-size="46" font-weight="700">One local server. One controller per classroom.</text>
+  <text x="70" y="138" font-size="24" fill="#536861">Proposed campus pilot · MQTT over the local network</text>
+  <g stroke="#9ab7ae" fill="none" stroke-width="4">
+    <path d="M380 270h55q15 0 15 15v148q0 15 15 15h55M380 448h140M380 626h55q15 0 15-15V448"/>
+    <path d="M910 448h110m-56 0V293q0-17 17-17h39M964 448v152q0 15 15 15h41"/>
+  </g>
+  <g fill="#fff" stroke="#cfddd7" stroke-width="2">
+    <rect x="70" y="206" width="310" height="128" rx="18"/>
+    <rect x="70" y="384" width="310" height="128" rx="18"/>
+    <rect x="70" y="562" width="310" height="128" rx="18"/>
+    <rect x="1020" y="198" width="350" height="156" rx="18"/>
+    <rect x="1020" y="380" width="350" height="136" rx="18"/>
+    <rect x="1020" y="552" width="350" height="126" rx="18"/>
+  </g>
+  <rect x="520" y="294" width="390" height="308" rx="22" fill="#103e37"/>
+  <g font-size="27" font-weight="700">
+    <text x="98" y="259">Timetable</text><text x="98" y="437">Solar generation</text><text x="98" y="615">Outdoor sensor</text>
+    <text x="1048" y="251">ESP32 · Room A101</text><text x="1048" y="432">ESP32 · Room A102</text><text x="1048" y="605">Maintenance</text>
+    <text x="555" y="363" fill="#ffcf61" font-size="34">Sunshift</text>
+    <text x="555" y="404" fill="#fff">Local server</text>
+  </g>
+  <g font-size="22" fill="#4a625d">
+    <text x="98" y="296">Rooms and classes</text><text x="98" y="474">Power and base load</text><text x="98" y="652">Temperature in °C</text>
+    <text x="1048" y="292">Motion, temperature, meter</text><text x="1048" y="323">AC and lighting requests</text>
+    <text x="1048" y="472">Room telemetry and control</text><text x="1048" y="643">Alerts and work orders</text>
+    <path d="M555 430h316" stroke="#62988a" stroke-width="2"/>
+    <text x="555" y="473" fill="#e2f5ee">SQLite · Weekly schedule</text>
+    <text x="555" y="515" fill="#e2f5ee">Python · Control rules</text>
+    <text x="555" y="557" fill="#e2f5ee">MQTT · Device messages</text>
+    <text x="70" y="766" fill="#536861">Bench-tested with virtual devices. Physical connections require a compatible equipment gateway.</text>
+  </g>
+  <g fill="#008065"><circle cx="450" cy="448" r="8"/><circle cx="964" cy="448" r="8"/></g>
+</g>
+</svg>

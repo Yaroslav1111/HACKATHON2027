@@ -1,4 +1,16 @@
 # Local configuration and credentials
+esp32/config.py
+weekly.csv
+Sunshift-schedule-*.json
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+local-data/
+test-results/
+qa-output/
+build/
+Sunshift.spec
 .env
 .env.*
 !.env.example
