@@ -24,6 +24,7 @@ jobs:
             BASE=$(git hash-object -t tree /dev/null)
           fi
           git diff --check "$BASE" HEAD
+          python3 -m unittest -v
           if git ls-files -ci --exclude-per-directory=.gitignore -- '.env*' '**/.env*' '*.key' '*.p12' '*.pfx' '*.private.pem' 'id_rsa' '**/id_rsa' 'id_ed25519' '**/id_ed25519' | grep .; then
             echo "::error::Remove local configuration or keys from Git"
             exit 1

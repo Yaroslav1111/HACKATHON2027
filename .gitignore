@@ -1,4 +1,8 @@
 # Local configuration and credentials
+esp32/config.py
+weekly.csv
+build/
+Sunshift.spec
 .env
 .env.*
 !.env.example

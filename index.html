@@ -27,11 +27,19 @@ input[type=checkbox]{width:19px;height:19px;vertical-align:middle;accent-color:#
 article{border-top:3px solid #32765d;padding-top:9px}article strong,article small{display:block}article strong{margin:4px 0}
 details{margin-top:24px}summary{cursor:pointer;font-weight:600}#note{color:#395e51;margin-top:12px}
 @media(max-width:700px){.stats{grid-template-columns:1fr}section>div{min-width:100%}td,th{padding:9px 8px}header small{font-size:12px}}
+#flow{display:flex;gap:3px;height:85px;align-items:end;background:repeating-linear-gradient(to top,#dce3d9 0 1px,transparent 1px 25%)}
+#flow button{flex:1;position:relative;height:100%;background:transparent;padding:0;border:0;border-radius:0}
+#flow button[aria-current=true]{background:#e2e9df;outline:2px solid #285348}
+#flow i{position:absolute;bottom:0;left:15%;width:70%;background:#28755b}
+#flow span{position:absolute;left:0;right:0;border-top:4px solid #c87a00}
+#play{font-size:14px;padding:6px 14px}section{gap:30px}
+#network{padding:16px;background:#e5ecdf;margin-top:18px}
+@media(max-width:700px){section{gap:12px}.scroll{margin-right:-4vw}td:first-child,th:first-child{position:sticky;left:0;background:#f6f6ee}}
 </style>
 <main>
 <header><b>Sunshift</b><small>CIU &nbsp; / &nbsp; Campus Energy &nbsp; · &nbsp; Simulation</small></header>
 <h1>Warm rooms before class</h1>
-<p>Block A · Six classrooms · Friday morning, 09:00–11:00</p>
+<div class="row" style="margin-bottom:16px">Block A · Friday morning, 09:00–11:00 <button id="play">▶ Play morning</button></div>
 <section>
 <div><div class="row"><label for="time">Campus time</label><strong id="clock"></strong></div>
 <input id="time" type="range" min="0" max="115" step="5" value="15">
@@ -42,25 +50,48 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:600}#note{color:#395e
 <button id="sun">Sunny</button> <button id="cloud">Cloud cover</button></div>
 </section>
 <p id="note" aria-live="polite">Loading timetable…</p>
+<div class="row"><b>Power over time</b><small><b style="color:#28755b">■ Demand</b> &nbsp; <b style="color:#955900">━ Solar</b> · kW</small></div>
+<div id="flow" style="margin:12px 0 5px"></div>
+<div class="row"><small>09:00</small><small>10:00</small><small>11:00</small></div>
 <div class="row"><h2>Classroom controls</h2><small>Toggle motion to simulate someone staying after class.</small></div>
 <div class="scroll"><table><thead><tr><th>Room</th><th>Class / next start</th><th>Temp.</th><th>Heating</th><th>Lights</th><th>Motion</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="row"><h2>Two-hour impact</h2><small>Estimated · Same weather and timetable in both runs</small></div>
 <div id="stats" class="stats"></div>
+<div id="network" hidden></div>
+<details><summary>Friday timetable</summary><div id="schedule"></div></details>
 <details><summary>Model assumptions &amp; baseline</summary>
 <p>All data is simulated. Each motion switch applies to the full morning. During class the lights stay on even if everyone sits still. Outside class they follow motion. In the baseline, stillness turns lights off for five minutes every 15 minutes and heating stays enabled for 30 minutes after class.</p>
 <p>Solar output starts at 10 kW and falls to 2 kW under cloud cover. Other loads use 2 kW, each heater 1.5 kW and each light circuit 0.1 kW. Occupied rooms can draw grid power. Surplus solar heats rooms up to 30 minutes early, earliest class first. Heating restarts below 21°C and stops at 22°C.</p>
 <p>Every five minutes a heater adds 0.85°C, capped at 22°C. Rooms lose 1.5% of the temperature difference to 12°C outdoors. Cold time sums occupied room-minutes below 20°C. Grid imports exclude exports. No tariffs, carbon factors or real equipment are connected.</p></details>
 </main>
-<script src="model.js"></script>
 <script>
 const el = id => document.getElementById(id)
 const fmt = t => new Date((540+t)*60000).toISOString().slice(11,16)
 const moving = new Set()
-let rooms, solar = 10
+let solar = 10, run, base, timer, request=0
+async function refresh(){
+  const seq=++request
+  const params=new URLSearchParams({solar})
+  moving.forEach(id=>params.append('motion',id))
+  try{
+    const res=await fetch('/simulate?'+params)
+    if(!res.ok) throw Error()
+    const data=await res.json()
+    if(seq!==request)return
+    run=data.run
+    base=data.base
+    el('flow').innerHTML=run.map(f=>{
+      const label=fmt(f.t)+' · Demand '+f.load.toFixed(1)+' kW · Solar '+f.pv+' kW'
+      return `<button title="${label}" aria-label="${label}" data-time="${f.t}"><i style="height:${f.load*8}%"></i><span style="bottom:${f.pv*8}%"></span></button>`
+    }).join('')
+    el('schedule').innerHTML=run[0].rooms.map(r=>'<p><b>'+r.id+'</b> &nbsp; '+(r.lessons.map(([a,b])=>fmt(a)+'–'+fmt(b)).join(', ')||'Free all morning')+'</p>').join('')
+    render()
+  }catch{stop();run=null;el('note').textContent='Server unavailable. Start Sunshift and reload this page.'}
+}
 function render(){
-  const args = [rooms,solar,15,[...moving]]
-  const run = simulate(...args), base = simulate(...args,false).at(-1)
+  if(!run)return
   const f = run[+el('time').value/5], end = run.at(-1)
+  for(const item of el('flow').children)item.setAttribute('aria-current',+item.dataset.time===f.t)
   el('clock').textContent = fmt(f.t)
   el('power').textContent = f.pv+' kW'
   el('bar').style.width = f.pv*10+'%'
@@ -82,19 +113,50 @@ function render(){
     return `<article>${title}<strong>${end[k].toFixed(n)} ${u}</strong><small>Baseline ${base[k].toFixed(n)} · ${change}</small></article>`
   }).join('')
 }
-fetch('/rooms').then(r=>r.json()).then(data=>{
-  rooms=data
-  el('sun').onclick=()=>{solar=10;render()}
-  el('cloud').onclick=()=>{solar=2;render()}
-  el('time').oninput=render
-  el('rows').onchange=e=>{
+function stop(){clearInterval(timer);timer=null;el('play').textContent='▶ Play morning'}
+el('play').onclick=()=>{
+  if(timer)return stop()
+  el('time').value=0
+  render()
+  el('play').textContent='Ⅱ Pause'
+  timer=setInterval(()=>{
+    el('time').stepUp()
+    render()
+    if(+el('time').value===115)stop()
+  },1200)
+}
+el('flow').onclick=e=>{
+  const btn=e.target.closest('button')
+  if(btn){stop();el('time').value=btn.dataset.time;render()}
+}
+el('sun').onclick=()=>{solar=10;refresh()}
+el('cloud').onclick=()=>{solar=2;refresh()}
+el('time').oninput=()=>{stop();render()}
+el('rows').onchange=async e=>{
     const id=e.target.dataset.room
     if(e.target.checked) moving.add(id)
     else moving.delete(id)
-    render()
-    document.querySelector('[data-room="'+id+'"]').focus()
-  }
-  render()
-}).catch(()=>el('note').textContent='Timetable unavailable. Run python app.py and open http://127.0.0.1:8765.')
+    await refresh()
+    document.querySelector('[data-room="'+id+'"]')?.focus()
+}
+async function network(){
+  const box=el('network')
+  try{
+    const data=await (await fetch('/live')).json()
+    if(!data.enabled)return
+    box.hidden=false
+    box.textContent=data.online?'MQTT · Live commands · '+(data.rooms||[]).length+' / '+(data.expected||[]).length+' rooms reporting':'MQTT disconnected'
+    if(data.online){
+      for(const r of data.rooms||[]){
+        const line=document.createElement('div')
+        line.textContent=r.id+' · '+r.temp+' °C · Heat '+r.mode+' · Light '+(r.light?'on':'off')
+        box.append(line)
+      }
+    }
+  }catch{box.textContent='Live status unavailable'}
+  setTimeout(network,3000)
+}
+refresh()
+network()
 </script>
 </html>
