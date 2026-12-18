@@ -7,7 +7,7 @@ from database import Problem, Store
 from engine import Simulation
 from live import Bridge
 from maintenance import Maintenance
-from policy import DEFAULTS, HeatGuard, climate, power_issue
+from policy import DEFAULTS, TemperatureGuard, climate, power_issue
 from test_sunshift import Fixture
 
 
@@ -139,16 +139,16 @@ class MonitorTests(Fixture):
     def test_guard_excludes_near_target_and_gaps(self):
         for hvac, temp, target in [("heat",17,21),("cool",30,25)]:
             for final, expected in [(temp,"stalled"), (temp+(.3 if hvac=="heat" else -.3),None)]:
-                guard = HeatGuard()
+                guard = TemperatureGuard()
                 for t in range(0,1800,60):
                     self.assertIsNone(guard.check(t, True, temp, DEFAULTS, target=target, hvac=hvac))
                 self.assertEqual(guard.check(1800,True,final,DEFAULTS,target=target,hvac=hvac),expected)
-        near = HeatGuard()
+        near = TemperatureGuard()
         for t in range(0,2400,60):
             self.assertIsNone(near.check(t,True,20.7,DEFAULTS))
         near.check(2400,True,16,DEFAULTS)
         self.assertIsNone(near.check(6000,True,16,DEFAULTS))
-        latched = HeatGuard()
+        latched = TemperatureGuard()
         for t in range(0,1860,60):
             latched.check(t,True,17,DEFAULTS)
         self.assertEqual(latched.check(1900,False,17,DEFAULTS),"stalled")

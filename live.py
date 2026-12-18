@@ -6,7 +6,7 @@ from threading import Lock
 from time import monotonic
 
 from engine import Control, intervals, schedule_at, setpoint
-from policy import DEFAULTS, HeatGuard, climate, direction, power_issue
+from policy import DEFAULTS, TemperatureGuard, climate, direction, power_issue
 
 
 def valid(value, upper):
@@ -152,7 +152,7 @@ class Bridge:
                     ctl.step(stamp, scheduled, event)
                 if event == "on":
                     # The AC button is the only way to restart an AC stopped for a flat temperature.
-                    self.guards.setdefault(code, HeatGuard()).restart()
+                    self.guards.setdefault(code, TemperatureGuard()).restart()
                 motion = self.last_motion.get(code)
                 mode = ctl.step(now, scheduled, motion_at=motion)
                 temp = data.get("remoteTemp", data.get("temp"))
@@ -177,7 +177,7 @@ class Bridge:
                 if r["online"]:
                     code = r["id"]
                     target = setpoint(r["mode"], enough, r["hvac"], outside)
-                    guard = self.guards.setdefault(code, HeatGuard())
+                    guard = self.guards.setdefault(code, TemperatureGuard())
                     reason = guard.check(self.samples[code][0], r["hvac"] != "off", r["temp"], self.rules,
                                          source=r["tempSource"], measured_on=r["ac"],
                                          max_gap=20, target=target, hvac=r["hvac"])

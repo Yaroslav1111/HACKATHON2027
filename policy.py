@@ -43,7 +43,7 @@ def power_issue(kw, minute, rules):
 
 
 @dataclass
-class HeatGuard:
+class TemperatureGuard:
     """Stops the AC when the room temperature does not move towards the target.
 
     Rooms have no window sensors. A flat temperature while the AC runs is how Sunshift

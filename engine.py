@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from math import pi, sin
 
 from database import Problem, integer, number
-from policy import DEFAULTS, HeatGuard, climate, direction
+from policy import DEFAULTS, TemperatureGuard, climate, direction
 
 PREP = 30
 IDLE = 600
@@ -116,7 +116,7 @@ class Trace:
         self.outside_rh = humidity
         self.indoor_rh = 50.0
         self.rh_log = bytearray()
-        self.guard = HeatGuard()
+        self.guard = TemperatureGuard()
         # Open windows are a demo scenario. Sunshift cannot see them; it only sees the temperature.
         self.panes = [False, False]
         self.fault = False
