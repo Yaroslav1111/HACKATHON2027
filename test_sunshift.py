@@ -142,6 +142,20 @@ class PolicyTests(Fixture):
         self.assertEqual(ctl.step(90, "class", "off"), "class")
         self.assertEqual(ctl.step(100, "idle"), "idle")
 
+    def test_forgotten_ac_baseline(self):
+        sim = Simulation(self.plan, 5, "sun", [])
+        m = sim.impact
+        # Left on until the cleaners' round, or all night in the missed room: worse than a careful timer.
+        self.assertGreater(m["habitEnergy"], m["baseEnergy"])
+        self.assertGreater(m["habitGrid"], m["baseGrid"])
+        self.assertLess(m["energy"], m["habitEnergy"])
+        self.assertEqual(m["cold"], 0)
+        evening = {r["id"]: r for r in sim.frame(1215)["rooms"]}
+        late = sim.chart[-1]
+        self.assertGreater(late[4], late[3])
+        self.assertEqual(sim.frame(0)["cleaners"], 1200)
+        self.assertEqual(len(evening), 6)
+
     def test_energy_balance(self):
         for weather in ("sun", "cloud"):
             sim = Simulation(self.plan, 5, weather, [])

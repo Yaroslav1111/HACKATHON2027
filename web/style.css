@@ -252,6 +252,8 @@ dialog::backdrop {background:#06282366}
 .compare>* {padding:0 8px}
 .increase {color:#985200}
 .impact p {margin-top:14px;max-width:90ch;line-height:1.65;color:var(--muted)}
+.baselineRow {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:6px 0 14px}
+.baselineRow p {margin:0;flex:1 1 320px}
 .impact details {margin-top:10px;border-top:1px solid var(--line);padding-top:16px}
 .impact summary {font-weight:700;color:var(--green)}
 .meterLine:first-of-type {margin-top:16px}

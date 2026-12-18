@@ -47,9 +47,15 @@ Use the [architecture diagram](architecture.svg). Python and SQLite on the serve
 
 ### 6. "Measure comfort and electricity separately."
 
-Use the same weather and timetable with and without Sunshift in each comparison.
+Use the same weather and timetable with and without Sunshift in each comparison. Two baselines: **Forgotten AC** (what usually happens: switched on in the first class, left on until the cleaners' round at 20:00, one room in six missed and running all night) and **Careful timer** (the best case without Sunshift). The Energy page switches between them.
 
-| Scenario | Baseline | Sunshift | Difference |
+| Scenario | Forgotten AC | Sunshift | Difference |
+|---|---:|---:|---:|
+| 12 °C · classroom AC and lights | 15.67 kWh | 9.67 kWh | −6.00 kWh (−38%) |
+| 12 °C · grid import | 34.00 kWh | 29.00 kWh | −5.00 kWh |
+| 25 °C · classroom AC and lights | 5.99 kWh | 1.65 kWh | −4.34 kWh (−72%) |
+
+| Scenario | Careful timer | Sunshift | Difference |
 |---|---:|---:|---:|
 | 12 °C · class minutes below 20 °C | 78 | 0 | −78 |
 | 12 °C · grid import | 29.17 kWh | 29.00 kWh | −0.17 kWh |
@@ -58,9 +64,9 @@ Use the same weather and timetable with and without Sunshift in each comparison.
 
 > **Simulated results · Six classrooms · One Friday · Clear sky · No manual overrides**
 
-Headline: **78 → 0 cold class minutes** (student benefit) and **1.22 kWh less on a mild day** (environmental benefit). A class minute is one minute of class in one room, not a number of students. **Limitation:** on a cold day total electricity rises slightly because rooms are warmed before students arrive. Say it openly.
+Headline: **78 → 0 cold class minutes** (student benefit) and **38% less classroom AC and lighting energy than the forgotten AC on a 12 °C day** (environmental benefit). Against even a careful timer Sunshift still saves 1.22 kWh on a mild day. A class minute is one minute of class in one room, not a number of students. **Limitation:** against a careful timer, on a cold day total electricity rises slightly because rooms are warmed before students arrive. Say it openly.
 
-The baseline starts AC when class starts and keeps it on 30 minutes after. Without motion its lights go out for 5 of every 15 class minutes. Building base load is 2 kW, the model steps once a minute, exports are not netted against imports. To reproduce: the original 6 rooms and 65 weekly classes, Friday, Sunny, the listed temperatures, a clean demo database.
+The careful timer starts AC when class starts and keeps it on 30 minutes after. Without motion its lights go out for 5 of every 15 class minutes. Building base load is 2 kW, the model steps once a minute, exports are not netted against imports. To reproduce: the original 6 rooms and 65 weekly classes, Friday, Sunny, the listed temperatures, a clean demo database.
 
 ### 7. "Start with one block. Prove the savings before scaling."
 

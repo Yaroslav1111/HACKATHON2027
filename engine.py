@@ -11,6 +11,9 @@ PREP = 30
 IDLE = 600
 DAY = 1440
 BASE_KW = 2.0
+# "Forgotten AC" baseline: cleaners switch ACs off at 20:00 and miss one room in six.
+CLEANERS = 20*60
+MISSED_EVERY = 6
 MODES = ("idle", "prep", "class", "manual")
 HVAC = ("off", "heat", "cool")
 
@@ -99,11 +102,13 @@ def thermal(temp, target, resting, hvac="heat", failed=False, window=False, humi
 
 class Trace:
     """Bounded storage for a full, minute-resolution room trace."""
-    def __init__(self, room, periods, rules, outdoor, humidity):
+    def __init__(self, room, periods, rules, outdoor, humidity, missed=False):
         self.room = room
+        self.missed = missed
+        self.habit_on = False
         self.periods = periods
         self.control = Control()
-        self.temp = self.base_temp = room["temp"]
+        self.temp = self.base_temp = self.habit_temp = room["temp"]
         self.base_manual = False
         self.base_until = -1
         self.temp_log = array("f")
@@ -156,6 +161,12 @@ class Trace:
             self.base_until = t+30
             self.base_manual = False
         self.base_on = self.base_manual or t <= self.base_until
+        # Forgotten AC: switched on by the first class, left running until the cleaners'
+        # evening round. A missed room keeps running through the night.
+        if scheduled == "class" or action == "on":
+            self.habit_on = True
+        if action == "off" or (t == CLEANERS and not self.missed):
+            self.habit_on = False
         self.base_light = motion or (scheduled == "class" and t % 15 < 10)
         self.flags.append(MODES.index(self.mode) | self.light*4 | motion*8 | self.fault*32)
         self.extra_log.append(self.extra)
@@ -218,8 +229,12 @@ class Trace:
         self.indoor_rh = min(100, max(0, self.indoor_rh))
         self.base_temp, base_duty = thermal(self.base_temp, (25 if cooling else 21) if self.base_on else None,
                                             resting, baseline_mode, self.fault, self.window, self.outside_rh)
+        self.habit_temp, habit_duty = thermal(self.habit_temp, (25 if cooling else 21) if self.habit_on else None,
+                                              resting, baseline_mode, self.fault, self.window, self.outside_rh)
         ac = 0 if not target else r["acKw"]*(0.05 + 0.95*duty)
         base_ac = 0 if not self.base_on else r["acKw"]*(0.05 + 0.95*base_duty)
+        habit_ac = 0 if not self.habit_on else r["acKw"]*(0.05 + 0.95*habit_duty)
+        habit_cold = self.mode == "class" and (self.habit_temp > 26 if cooling else self.habit_temp < 20)
         if climate(self.outdoor, self.rules) == "pause":
             reference = (self.mode != "idle" and not self.guard.evidence)
             ref_mode = ("heat" if self.weather_ref_temp < 22 else "cool") if self.mode!="manual" else self.hvac
@@ -231,7 +246,8 @@ class Trace:
         kw = ac + self.light*r["lightKw"] + self.extra
         self.power_log.append(kw)
         self.energy += kw/60
-        return kw, base_ac + self.base_light*r["lightKw"] + self.extra, now_cold, was_cold
+        lights = self.base_light*r["lightKw"] + self.extra
+        return kw, base_ac + lights, now_cold, was_cold, habit_ac + lights, habit_cold
 
     def view(self, minute, surplus):
         flags = self.flags[minute]
@@ -296,10 +312,11 @@ class Simulation:
         self.clouds = (100 if weather == "cloud" else 0) if clouds is None else number(clouds, 0, 100)
         self.cloud_start = integer(cloud_start, 0, 1439)
         self.rules = plan.get("rules", DEFAULTS)
-        self.traces = [Trace(r, periods[r["id"]], self.rules, outdoor, humidity) for r in plan["rooms"]]
+        self.traces = [Trace(r, periods[r["id"]], self.rules, outdoor, humidity, i % MISSED_EVERY == MISSED_EVERY-1)
+                       for i, r in enumerate(plan["rooms"])]
         self.power = []
         self.chart = []
-        kwh = grid = solar = cold = base_kwh = base_grid = base_cold = 0
+        kwh = grid = solar = cold = base_kwh = base_grid = base_cold = habit_kwh = habit_grid = habit_cold = 0
         for t in range(DAY):
             pv = generation(t, self.clouds, self.cloud_start)
             inputs = log.get(t, {})
@@ -307,24 +324,30 @@ class Simulation:
             for trace in self.traces:
                 capacity += trace.switch(t, inputs.get(trace.room["id"], {}))
             surplus = pv >= capacity
-            load = baseline = BASE_KW
+            load = baseline = habit = BASE_KW
             for trace in self.traces:
-                kw, old_kw, minutes, old_minutes = trace.evolve(t, surplus)
+                kw, old_kw, minutes, old_minutes, habit_kw, habit_minutes = trace.evolve(t, surplus)
                 load += kw
                 baseline += old_kw
+                habit += habit_kw
                 cold += minutes
                 base_cold += old_minutes
+                habit_cold += habit_minutes
             kwh += load/60
             solar += pv/60
             grid += max(0, load-pv)/60
             base_grid += max(0, baseline-pv)/60
             base_kwh += baseline/60
+            habit_kwh += habit/60
+            habit_grid += max(0, habit-pv)/60
             self.power.append((pv, round(load, 3), surplus))
             if t % 15 == 0:
-                self.chart.append([t, pv, round(load, 3), round(baseline, 3)])
+                self.chart.append([t, pv, round(load, 3), round(baseline, 3), round(habit, 3)])
         self.impact = dict(energy=round(kwh, 3), solar=round(solar, 3), grid=round(grid, 3),
                            cold=cold, baseEnergy=round(base_kwh, 3),
                            baseGrid=round(base_grid, 3), baseCold=base_cold,
+                           habitEnergy=round(habit_kwh, 3), habitGrid=round(habit_grid, 3),
+                           habitCold=habit_cold,
                            weatherDelta=round(sum(r.weather_delta for r in self.traces), 3),
                            rooms={r.room["id"]: round(r.energy, 3) for r in self.traces})
 
@@ -332,6 +355,7 @@ class Simulation:
         integer(minute, 0, DAY-1)
         pv, load, surplus = self.power[minute]
         return dict(day=self.day, minute=minute, solar=pv, load=load, base=BASE_KW,
+                    cleaners=CLEANERS, missedEvery=MISSED_EVERY,
                     outdoor=self.outdoor, climate=climate(self.outdoor,self.rules),
                     humidity=self.humidity, clouds=self.clouds if minute >= self.cloud_start else 0,
                     cloudStart=self.cloud_start,

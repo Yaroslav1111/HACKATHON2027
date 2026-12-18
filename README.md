@@ -43,7 +43,21 @@ To start over from the original data, use a new database file: `python app.py --
 
 ## Simulated results (one Friday, six rooms, clear sky)
 
-| Scenario | Baseline | Sunshift | Change |
+Sunshift is compared with two baselines on the same day and weather. **Forgotten AC** is what usually happens on campus: students switch the AC on in the first class and it runs until the cleaners switch it off at 20:00; the cleaners miss one room in six, and there it runs all night. **Careful timer** is the best case without Sunshift.
+
+**Against the forgotten AC**
+
+| Scenario | Forgotten AC | Sunshift | Change |
+|---|---:|---:|---:|
+| 12 °C · classroom AC and lights | 15.67 kWh | 9.67 kWh | −6.00 kWh (−38%) |
+| 12 °C · grid import | 34.00 kWh | 29.00 kWh | −5.00 kWh |
+| 12 °C · class minutes below 20 °C | 62 | 0 | −62 |
+| 25 °C · classroom AC and lights | 5.99 kWh | 1.65 kWh | −4.34 kWh (−72%) |
+| 29 °C · classroom AC and lights | 11.94 kWh | 7.73 kWh | −4.21 kWh (−35%) |
+
+**Against a careful timer**
+
+| Scenario | Careful timer | Sunshift | Change |
 |---|---:|---:|---:|
 | 12 °C · class minutes below 20 °C | 78 | 0 | −78 |
 | 12 °C · grid import | 29.17 kWh | 29.00 kWh | −0.17 kWh |
@@ -51,7 +65,7 @@ To start over from the original data, use a new database file: `python app.py --
 | 25 °C · total electricity | 50.87 kWh | 49.65 kWh | −1.22 kWh |
 | 29 °C · class minutes above 26 °C | 29 | 0 | −29 |
 
-These are estimates from a simple model, not CIU measurements. In cold weather Sunshift spends slightly more electricity in total because it warms rooms before students arrive, but it buys less from the grid and students stop sitting in the cold. The baseline starts AC when class starts and leaves it on for 30 minutes after; its lights go out for 5 of every 15 class minutes without motion. The building base load is 2 kW. Model assumptions are listed under the chart on the Energy page.
+These are estimates from a simple model, not CIU measurements. Totals include a 2 kW building base load (48 kWh a day), so the classroom rows show the part Sunshift controls. The forgotten-AC estimate is conservative: the night before the first class is not counted. Against a careful timer, in cold weather Sunshift spends slightly more electricity in total because it warms rooms before students arrive, but it buys less from the grid and students stop sitting in the cold. The careful timer starts AC when class starts and leaves it on for 30 minutes after; its lights go out for 5 of every 15 class minutes without motion. The building base load is 2 kW. Model assumptions are listed under the chart on the Energy page.
 
 ## Timetable and rooms
 
