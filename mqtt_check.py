@@ -84,12 +84,8 @@ def run():
                 assert updated["revision"] == 3
                 prepared = exchange(prep)
                 assert not prepared["rooms"][0]["ac"] and prepared["rooms"][0]["requestedAc"]
-                assert exchange(off, windowOpen=True)["rooms"][0]["block"] == "window"
-                pair = exchange(off, windows=[True, True])["rooms"][0]
-                assert pair["windows"] == [True, True]
-                assert not exchange(off, windows=[False, True])["rooms"][0]["requestedAc"]
-                assert exchange(prep, windows=[False, False])["rooms"][0]["requestedAc"]
-                exchange(prep, windowOpen=False)
+                # Rooms have no window contacts. Stale contact fields from old firmware are ignored.
+                assert exchange(prep, windowOpen=True)["rooms"][0]["requestedAc"]
                 assert exchange(off, outside=25)["rooms"][0]["block"] == "weather"
                 exchange(dict(off, cool=True, ac=True, hvac="cool", target=24), outside=29)
                 exchange(prep, outside=12)
@@ -98,7 +94,7 @@ def run():
                 alarm = notifications.get(timeout=5)
                 assert alarm["event"] == "created" and alarm["evidence"]["high"]
                 assert len(api("tickets")) == 1
-                print("PASS window lockout, climate pause, cooling and immediate transient peak notification")
+                print("PASS ignored window fields, climate pause, cooling and immediate transient peak notification")
                 clock.now.return_value = datetime(2026, 12, 18, 9, 45)
                 exchange(occupied, acOn=True)
                 clock.now.return_value = datetime(2026, 12, 18, 10, 30)
@@ -117,7 +113,7 @@ def run():
                     while time.monotonic()-start < 30 and not done.is_set():
                         device.publish("sunshift/sensor/T1", json.dumps(
                             dict(remoteTemp=20.2, powerKw=0.62, motion=True, acOn=True, lightOn=True,
-                                 humidity=49, windows=[False, False])))
+                                 humidity=49)))
                         device.publish("sunshift/power", '{"solar":10,"base":2,"outdoor":12,"humidity":65}')
                         time.sleep(1)
             finally:

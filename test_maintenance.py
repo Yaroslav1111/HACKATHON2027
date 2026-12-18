@@ -109,37 +109,52 @@ class MonitorTests(Fixture):
         bridge.decide(22,5,1380)
         self.assertTrue(self.desk.list()[0]["active"])
 
-    def test_window_priority_and_recovery(self):
-        sim = Simulation(self.plan,5,"sun",[event("open",570), event("close",575)])
-        r = sim.frame(572)["rooms"][1]
-        self.assertTrue(r["windowOpen"] and r["light"])
-        self.assertEqual((r["block"], r["ac"], r["kw"]), ("window",False,0.1))
-        self.assertTrue(sim.frame(575)["rooms"][1]["ac"])
+    def test_open_window_is_noticed_by_temperature_and_needs_the_button(self):
+        sim = Simulation(self.plan,5,"sun",[event("open",555,pane=1), event("close",600,pane=1), event("on",615)])
+        self.assertTrue(sim.frame(556)["rooms"][1]["ac"])
+        waiting = sim.frame(560)["rooms"][1]
+        self.assertTrue(waiting["ac"] and waiting["monitoring"])
+        self.assertEqual(waiting["monitoring"]["decide"], 570)
+        stopped = sim.frame(570)["rooms"][1]
+        self.assertEqual((stopped["block"], stopped["ac"]), ("stalled", False))
+        self.assertTrue(stopped["light"])
+        # Closing the window is invisible to Sunshift. Only the button restarts the AC.
+        self.assertFalse(sim.frame(610)["rooms"][1]["ac"])
+        restarted = sim.frame(615)["rooms"][1]
+        self.assertTrue(restarted["ac"])
+        self.assertEqual([e["kind"] for e in restarted["story"]], ["opened","suspect","stopped","closed","restarted"])
         self.assertFalse(sim.frame(630)["rooms"][1]["ac"])
 
-    def test_stall_and_repair(self):
+    def test_stall_needs_restart_even_after_repair(self):
         for outdoor, expected in [(12,"heat"),(29,"cool")]:
-            sim = Simulation(self.plan,5,"sun",[event("fault"),event("repaired",580)],outdoor)
-            self.assertTrue(sim.frame(569)["rooms"][1]["ac"])
-            row = sim.frame(570)["rooms"][1]
-            self.assertFalse(row["windowOpen"])
+            sim = Simulation(self.plan,5,"sun",[event("fault"),event("repaired",590),event("on",600)],outdoor)
+            self.assertTrue(sim.frame(584)["rooms"][1]["ac"])
+            row = sim.frame(585)["rooms"][1]
             self.assertFalse(row["ac"])
             self.assertEqual(row["block"], "stalled")
             self.assertEqual(row["failure"]["hvac"], expected)
-            self.assertTrue(sim.frame(580)["rooms"][1]["ac"])
+            self.assertFalse(sim.frame(595)["rooms"][1]["ac"])
+            self.assertTrue(sim.frame(600)["rooms"][1]["ac"])
 
     def test_guard_excludes_near_target_and_gaps(self):
         for hvac, temp, target in [("heat",17,21),("cool",30,25)]:
             for final, expected in [(temp,"stalled"), (temp+(.3 if hvac=="heat" else -.3),None)]:
                 guard = HeatGuard()
-                for t in range(0,900,60):
-                    self.assertIsNone(guard.check(t, True, False, temp, DEFAULTS, target=target, hvac=hvac))
-                self.assertEqual(guard.check(900,True,False,final,DEFAULTS,target=target,hvac=hvac),expected)
+                for t in range(0,1800,60):
+                    self.assertIsNone(guard.check(t, True, temp, DEFAULTS, target=target, hvac=hvac))
+                self.assertEqual(guard.check(1800,True,final,DEFAULTS,target=target,hvac=hvac),expected)
         near = HeatGuard()
-        for t in range(0,1200,60):
-            self.assertIsNone(near.check(t,True,False,20.7,DEFAULTS))
-        near.check(1200,True,False,16,DEFAULTS)
-        self.assertIsNone(near.check(3000,True,False,16,DEFAULTS))
+        for t in range(0,2400,60):
+            self.assertIsNone(near.check(t,True,20.7,DEFAULTS))
+        near.check(2400,True,16,DEFAULTS)
+        self.assertIsNone(near.check(6000,True,16,DEFAULTS))
+        latched = HeatGuard()
+        for t in range(0,1860,60):
+            latched.check(t,True,17,DEFAULTS)
+        self.assertEqual(latched.check(1900,False,17,DEFAULTS),"stalled")
+        latched.restart()
+        self.assertIsNone(latched.check(1960,True,17,DEFAULTS))
+        self.assertIsNone(latched.check(9000,True,17,DEFAULTS))
 
     def test_weather(self):
         for outdoor, hvac in [(19,"heat"),(19.9,"heat"),(20,"off"),(25,"off"),(27.9,"off"),(28,"cool"),(29,"cool")]:
@@ -153,16 +168,13 @@ class MonitorTests(Fixture):
                 self.assertGreater(s.impact["weatherDelta"], 0)
                 self.assertTrue(s.frame(570)["rooms"][1]["light"])
 
-    def test_live_window_and_stale_outdoor(self):
+    def test_live_stale_outdoor(self):
         b = Bridge(self.plan)
         b.receive("sunshift/weather", '{"outdoor":29}',0)
         def sample(t, **extra):
             b.receive("sunshift/sensor/A102",json.dumps(dict(temp=18,motion=False,**extra)),t)
             return b.decide(t,5,570)["rooms"][1]
         self.assertEqual(sample(1)["hvac"], "cool")
-        self.assertEqual(sample(3,windowOpen=True)["hvac"], "off")
-        self.assertEqual(sample(70)["block"], "window")
-        self.assertEqual(sample(71,windowOpen=False)["hvac"], "cool")
         self.assertEqual(sample(130)["hvac"], "heat")
 
     def test_clean_demo(self):

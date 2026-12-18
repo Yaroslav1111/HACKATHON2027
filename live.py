@@ -25,8 +25,6 @@ class Bridge:
         self.buttons = {}
         self.requested = {}
         self.guards = {}
-        self.windows = {}
-        self.panes = {}
         self.meters = {}
         self.weather = None
         self.ambient = {}
@@ -41,8 +39,8 @@ class Bridge:
             self.snapshot = None
             self.rooms = {r["id"]: r for r in plan["rooms"]}
             for mapping in (self.samples, self.controls, self.edges, self.last_motion,
-                            self.reported, self.requested, self.buttons, self.windows,
-                            self.guards, self.meters, self.panes):
+                            self.reported, self.requested, self.buttons,
+                            self.guards, self.meters):
                 for key in list(mapping):
                     if key != "power" and key not in self.rooms:
                         del mapping[key]
@@ -83,13 +81,6 @@ class Bridge:
                     self.desk.observe([(code,"power",issue)],clock.isoweekday(),minute)
             if topic.startswith("sunshift/meter/"):
                 return
-            panes = data.get("windows")
-            if isinstance(panes, list) and len(panes) == 2 and all(type(x) is bool for x in panes):
-                self.panes[code] = (now, panes)
-                self.windows[code] = (now, any(panes) or data.get("windowOpen") is True)
-            elif type(data.get("windowOpen")) is bool:
-                self.panes.pop(code, None)
-                self.windows[code] = (now,data["windowOpen"])
             if not valid(data.get("remoteTemp", data.get("temp")), 60):
                 return
             if type(data.get("motion")) is not bool:
@@ -142,12 +133,6 @@ class Bridge:
             state = []
             for code, room in self.rooms.items():
                 scheduled, lesson = schedule_at(periods[code], minute)
-                window_at, window = self.windows.get(code, (0, None))
-                pane_at, panes = self.panes.get(code, (0, None))
-                if now-pane_at >= 20:
-                    panes = None
-                if window is False and now-window_at >= 20:
-                    window = None
                 meter_at, kw = self.meters.get(code, (0, None))
                 if now-meter_at >= 20:
                     kw = None
@@ -157,8 +142,7 @@ class Bridge:
                     self.last_motion.pop(code, None)
                     state.append(dict(id=code, mode=scheduled, lesson=lesson, online=False,
                                       temp=None, kw=kw, kwSource="meter" if kw is not None else None,
-                                      ac=None, light=None, motion=None, windowOpen=window, windows=panes,
-                                      hvac="off", block="window" if window else None,
+                                      ac=None, light=None, motion=None, hvac="off", block=None,
                                       target=None, idleSeconds=None))
                     continue
                 data = fresh[code]
@@ -166,18 +150,21 @@ class Bridge:
                 stamp, event = self.edges.pop(code, (now, None))
                 if event is not None:
                     ctl.step(stamp, scheduled, event)
+                if event == "on":
+                    # The AC button is the only way to restart an AC stopped for a flat temperature.
+                    self.guards.setdefault(code, HeatGuard()).restart()
                 motion = self.last_motion.get(code)
                 mode = ctl.step(now, scheduled, motion_at=motion)
                 temp = data.get("remoteTemp", data.get("temp"))
                 hvac = direction(mode,outside,temp,self.rules)
-                ac = hvac != "off" and not window
+                ac = hvac != "off"
                 light = ctl.light(now, mode)
                 measured = kw is not None
                 if not measured and "acOn" in data and "lightOn" in data:
                     kw = room["acKw"]*data["acOn"] + room["lightKw"]*data["lightOn"]
                 capacity += max(kw or 0, room["acKw"]*ac + room["lightKw"]*light)
                 state.append(dict(id=code, mode=mode, lesson=lesson, online=True,
-                                  temp=temp, windowOpen=window, windows=panes, hvac=hvac,
+                                  temp=temp, hvac=hvac,
                                   humidity=data.get("humidity") if valid(data.get("humidity"),100) else None,
                                   tempSource="remote" if "remoteTemp" in data else "sensor",
                                   kw=kw, kwSource="meter" if measured else "estimate" if kw is not None else None,
@@ -191,8 +178,7 @@ class Bridge:
                     code = r["id"]
                     target = setpoint(r["mode"], enough, r["hvac"], outside)
                     guard = self.guards.setdefault(code, HeatGuard())
-                    reason = guard.check(self.samples[code][0], r["hvac"] != "off",
-                                         r["windowOpen"], r["temp"], self.rules,
+                    reason = guard.check(self.samples[code][0], r["hvac"] != "off", r["temp"], self.rules,
                                          source=r["tempSource"], measured_on=r["ac"],
                                          max_gap=20, target=target, hvac=r["hvac"])
                     if not reason and r["mode"] in ("prep","class") and r["hvac"]=="off":

@@ -1,8 +1,9 @@
 import {tr,esc,hm,num,unit,dayName,button,iconButton,icon,minute} from './ui.js'
+import {help} from './help.js'
 
 export function alertTitle(ticket){
   const e=ticket.evidence
-  if(ticket.kind==='heating')return e.hvac==='cool'?tr('Нет охлаждения','Cooling ineffective'):tr('Нет прогрева','Heating ineffective')
+  if(ticket.kind==='heating')return e.hvac==='cool'?tr('Температура не снижается','Cooling had no effect'):tr('Температура не растёт','Heating had no effect')
   if(e.high&&e.night)return tr('Высокая мощность ночью','High power at night')
   return e.high?tr('Превышена мощность','High power draw'):tr('Ночной расход','Overnight consumption')
 }
@@ -10,8 +11,8 @@ const states=()=>({new:tr('Новая','New'),working:tr('В работе','In p
 function proof(t) {
   const e=t.evidence
   if(t.kind==='heating')return tr(
-    `${num(e.initial)} → ${num(e.final)} °C за ${Math.round(e.seconds/60)} мин. Требуемое изменение — ${num(e.minimum)} °C. Проверьте окно, датчик и кондиционер.`,
-    `${num(e.initial)} → ${num(e.final)} °C in ${Math.round(e.seconds/60)} min. Expected change: ${num(e.minimum)} °C. Inspect the window, sensor and AC.`)
+    `${num(e.initial)} → ${num(e.final)} °C за ${Math.round(e.seconds/60)} мин при нужных ${num(e.minimum)} °C. Кондиционер остановлен. Вероятно, открыто окно. Если окна закрыты, проверьте кондиционер.`,
+    `${num(e.initial)} → ${num(e.final)} °C in ${Math.round(e.seconds/60)} min, ${num(e.minimum)} °C needed. AC stopped. A window is probably open. If the windows are closed, inspect the AC.`)
   const limits=[]
   if(e.high)limits.push(tr(`порог ${num(e.limit,2)} кВт`,`limit ${num(e.limit,2)} kW`))
   if(e.night)limits.push(tr(`ночной порог ${num(e.nightLimit,3)} кВт (${hm(e.nightStart)}–${hm(e.nightEnd)})`,
@@ -50,7 +51,7 @@ export function maintenancePage(s){
   const rules=s.plan.rules
   const enabled=window.Notification?.permission==='granted'&&localStorage.getItem('sunshift.alerts')==='on'
   return `<div class="pageHead">
-    <h1>${tr('Техобслуживание','Maintenance')}</h1>
+    <h1>${tr('Техобслуживание','Maintenance')}${help('maintenance')}</h1>
     <div class="tools">
       ${button('notify',enabled?tr('Уведомления вкл.','Notifications on'):tr('Уведомления','Notifications'),'bell','btn')}
       ${button('rules',tr('Пороги и правила','Thresholds'),'rules','primary')}
@@ -86,12 +87,12 @@ function rulesContent(r) {
       ${field('heatBelow',tr('Обогрев ниже, °C','Heat below, °C'),r.heatBelow,decimal+' min="-20" max="35"')}
       ${field('coolAt',tr('Охлаждение от, °C','Cool from, °C'),r.coolAt,decimal+' min="5" max="50"')}
     </div>
-    <h3>${tr('Контроль работы кондиционера','AC performance')}</h3>
+    <h3>${tr('Окно или слабый кондиционер','Open window or weak AC')}</h3>
     <div class="two">
       ${field('minutes',tr('Период, мин','Period, min'),r.minutes,'type="number" min="1" max="120"')}
       ${field('gain',tr('Изменение, °C','Min. change, °C'),r.gain,decimal+' min="0.1" max="5"')}
     </div>
-    <small>${tr('Проверка действует, если до цели не менее 1 °C.','Checked when at least 1 °C away from the target.')}</small>
+    <small>${tr('Датчиков на окнах нет. Если за этот период температура изменится меньше заданного, кондиционер остановится до нажатия кнопки. Проверка действует, если до цели не менее 1 °C.','There are no window sensors. If the temperature moves less than this during the period, the AC stops until someone presses its button. Checked only when at least 1 °C from the target.')}</small>
     <h3>${tr('Пороги мощности','Power thresholds')}</h3>
     <div class="two">
       ${field('limit',tr('Всегда выше, кВт','Always above, kW'),r.limit,'type="number" step="0.01" min="0.01" max="1000"')}
@@ -108,8 +109,8 @@ function testContent(s){
   return `<p>${tr('Проверка в симуляции. Реальные команды не отправляются.','Simulation only. No commands will be sent to equipment.')}</p>
     <div class="two">${r.windows.map((open,i)=>button('window',
         (open?tr('Закрыть окно ','Close window '):tr('Открыть окно ','Open window '))+(i+1),open?'openWindow':'window','btn',`data-pane="${i+1}"`)).join('')}</div>
-    ${button('contact',r.blind?tr('Включить датчики окон','Enable window contacts'):tr('Проверить без датчиков окон','Test without window contacts'),'signal','btn')}
-    <small>${r.blind?tr('Контакты отключены. Контроллер проверит, меняется ли температура.','Contacts are disconnected. The controller checks temperature progress.'):tr('Сейчас открытие окна сразу выключит кондиционер.','Opening either window stops the AC immediately.')}</small>
+    <small>${tr(`Сценарий: Sunshift не видит окна. Он заметит, что температура не меняется, и остановит кондиционер через ${rules.minutes} мин.`,
+      `Scenario: Sunshift cannot see windows. It notices the temperature not changing and stops the AC after ${rules.minutes} min.`)}</small>
     ${button('fault',r.fault?tr('Восстановить нагрев или охлаждение','Restore HVAC performance'):tr('Слабая работа кондиционера','Simulate weak AC'),'temp','btn',canTest?'':'disabled')}
     <small>${r.fault?tr('После проверки работа возобновится по расписанию.','Once checked, scheduled control resumes.'):canTest?
       tr(`Добавьте ${rules.minutes} минут, пока кондиционер работает, чтобы проверить остановку.`,
@@ -131,7 +132,7 @@ export function maintenanceDialog(s,op,id){
     <small>${tr('Назначение сохраняется в локальном журнале.','The assignment is saved in this local inbox.')}</small>`
     :op==='rules'?rulesContent(s.plan.rules):testContent(s)
   return `<form id="editForm" data-op="${op}" data-id="${id||''}" data-revision="${s.plan.revision}" data-version="${t?.version||0}">
-    <div class="dialogTitle"><h2 id="dialogTitle">${title}</h2>${iconButton('close',tr('Закрыть','Close'),'close')}</div>
+    <div class="dialogTitle"><h2 id="dialogTitle">${title}${op==='rules'||op==='sensors'?help(op):''}</h2>${iconButton('close',tr('Закрыть','Close'),'close')}</div>
     <div class="fields">${content}</div>
     <div id="formError" role="alert" hidden></div>
     <div class="dialogActions">${button('close',tr('Отмена','Cancel'))}

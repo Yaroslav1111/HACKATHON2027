@@ -117,10 +117,13 @@ class Trace:
         self.indoor_rh = 50.0
         self.rh_log = bytearray()
         self.guard = HeatGuard()
+        # Open windows are a demo scenario. Sunshift cannot see them; it only sees the temperature.
         self.panes = [False, False]
-        self.blind = self.fault = False
+        self.fault = False
         self.pane_log = bytearray()
         self.tests = {}
+        self.story = []
+        self.flat_since = None
         self.extra = 0
         self.extra_log = array("f")
         self.hvac_log = bytearray()
@@ -132,12 +135,15 @@ class Trace:
     def switch(self, t, event):
         scheduled, _ = schedule_at(self.periods, t)
         action, motion = event.get("action"), event.get("motion", False)
+        was_open = any(self.panes)
         for pane, is_open in event.get("panes", {}).items():
             self.panes[pane] = is_open
-        self.blind = event.get("blind", self.blind)
         self.window = sum(self.panes)
-        self.detected = self.window > 0 and not self.blind
-        self.pane_log.append(self.panes[0] | self.panes[1]*2 | self.blind*4)
+        if any(self.panes) != was_open:
+            self.story.append((t, "opened" if self.window else "closed"))
+        self.pane_log.append(self.panes[0] | self.panes[1]*2)
+        # The AC button is applied after this minute's check (see evolve).
+        self.restart = action == "on"
         self.extra = event.get("extra", self.extra)
         self.fault = event.get("fault", self.fault)
         if event.get("fault"):
@@ -151,13 +157,14 @@ class Trace:
             self.base_manual = False
         self.base_on = self.base_manual or t <= self.base_until
         self.base_light = motion or (scheduled == "class" and t % 15 < 10)
-        self.flags.append(MODES.index(self.mode) | self.light*4 | motion*8 | self.detected*16 | self.fault*32)
+        self.flags.append(MODES.index(self.mode) | self.light*4 | motion*8 | self.fault*32)
         self.extra_log.append(self.extra)
         self.idle_log.append((self.control.idle_seconds(t*60) or 0)//60)
         self.hvac = direction(self.mode, self.outdoor, self.temp, self.rules)
-        # A synthetic fault starts a new observation window at its injected temperature.
-        self.retry = "fault" in event or "panes" in event or "blind" in event
-        return (self.room["acKw"]*(self.hvac!="off" and not self.detected)
+        if "fault" in event and not self.guard.evidence:
+            # A synthetic fault starts a new observation at its injected temperature.
+            self.guard.start = None
+        return (self.room["acKw"]*(self.hvac!="off" and not self.guard.evidence)
                 + self.room["lightKw"]*self.light + self.extra)
 
     def evolve(self, t, surplus):
@@ -168,15 +175,36 @@ class Trace:
         now_cold = self.mode == "class" and (self.temp > 26 if cooling else self.temp < 20)
         was_cold = self.mode == "class" and (self.base_temp > 26 if cooling else self.base_temp < 20)
         target = setpoint(self.mode, surplus, self.hvac, self.outdoor)
-        reason = self.guard.check(t*60, self.hvac!="off", self.detected, self.temp, self.rules,
-                                  target=target, hvac=self.hvac, retry=self.retry)
+        latched = bool(self.guard.evidence)
+        reason = self.guard.check(t*60, self.hvac!="off", self.temp, self.rules,
+                                  target=target, hvac=self.hvac)
+        if self.guard.evidence and not latched:
+            self.story.append((t, "stopped"))
+        if self.restart:
+            if self.guard.evidence:
+                self.story.append((t, "restarted"))
+            self.guard.restart()
+            reason = None
         if reason:
             self.hvac, target = "off", None
         if self.guard.evidence:
             self.failures[t] = self.guard.evidence
-        elif self.guard.start is not None and (self.fault or self.blind):
-            self.tests[t] = dict(minutes=t-int(self.guard.start/60),
-                                 change=round(self.temp-self.guard.initial, 2))
+        elif self.guard.start is not None and t-3 >= self.guard.start/60:
+            # "Waiting for confirmation" starts once the room stops moving towards the target
+            # for 3 minutes. The decision itself is taken over the full check period.
+            sign = -1 if self.hvac == "cool" else 1
+            flat = (self.temp - self.temp_log[t-3])*sign < 0.03
+            if not flat:
+                self.flat_since = None
+            elif self.flat_since is None:
+                self.flat_since = t-3
+                self.story.append((t, "suspect"))
+            if self.flat_since is not None:
+                since = int(self.guard.start/60)
+                self.tests[t] = dict(minutes=t-self.flat_since, since=since, decide=since+self.rules["minutes"],
+                                     change=round((self.temp-self.temp_log[self.flat_since])*sign, 2))
+        else:
+            self.flat_since = None
         self.hvac_log.append(HVAC.index(self.hvac))
         baseline_mode = "cool" if cooling else "heat"
         resting = self.outdoor if self.window else self.resting
@@ -193,7 +221,7 @@ class Trace:
         ac = 0 if not target else r["acKw"]*(0.05 + 0.95*duty)
         base_ac = 0 if not self.base_on else r["acKw"]*(0.05 + 0.95*base_duty)
         if climate(self.outdoor, self.rules) == "pause":
-            reference = (self.mode != "idle" and not self.detected and not self.guard.evidence)
+            reference = (self.mode != "idle" and not self.guard.evidence)
             ref_mode = ("heat" if self.weather_ref_temp < 22 else "cool") if self.mode!="manual" else self.hvac
             ref_target = (21 if ref_mode=="heat" else 25) if reference else None
             self.weather_ref_temp, ref_duty = thermal(self.weather_ref_temp, ref_target, resting,
@@ -212,14 +240,15 @@ class Trace:
         failure = self.failures.get(minute)
         contacts = self.pane_log[minute]
         next_minute = min(minute+10, DAY-1)
-        block = ("window" if flags & 16 else "stalled" if failure else
+        block = ("stalled" if failure else
                  "weather" if hvac=="off" and mode in ("prep","class") else None)
         return dict(id=self.room["id"], mode=mode, lesson=schedule_at(self.periods, minute)[1],
                     temp=round(self.temp_log[minute], 1), tempSource="simulated", humidity=self.rh_log[minute],
                     kw=round(self.power_log[minute], 3), kwSource="simulated",
                     ac=hvac!="off", light=bool(flags & 4), motion=bool(flags & 8),
                     hvac=hvac, windowOpen=bool(contacts & 3), block=block, failure=failure,
-                    windows=[bool(contacts & 1), bool(contacts & 2)], blind=bool(contacts & 4),
+                    windows=[bool(contacts & 1), bool(contacts & 2)],
+                    story=[dict(minute=at, kind=kind) for at, kind in self.story if at <= minute][-6:],
                     monitoring=self.tests.get(minute), nextTemp=round(self.temp_log[next_minute],1),
                     nextMinute=next_minute,
                     fault=bool(flags & 32), extra=round(self.extra_log[minute],3),
@@ -246,8 +275,6 @@ def event_log(events, names):
         elif kind in ("open", "close"):
             pane = integer(event.get("pane", 1), 1, 2)
             change.setdefault("panes", {})[pane-1] = kind == "open"
-        elif kind in ("blind", "connected"):
-            change["blind"] = kind == "blind"
         elif kind in ("fault", "repaired"):
             change["fault"] = kind == "fault"
         elif kind == "load":

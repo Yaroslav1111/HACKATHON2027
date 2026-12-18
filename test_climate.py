@@ -1,4 +1,5 @@
 """Acceptance cases shared with the two English Sunshift demo videos."""
+import json
 from test_sunshift import Fixture
 from app import LocalServer
 from database import Problem
@@ -7,22 +8,17 @@ from live import Bridge
 
 
 class ClimateChecks(Fixture):
-    def test_independent_windows(self):
+    def test_windows_are_a_scenario_without_sensors(self):
         def change(kind, pane, time=555):
             return dict(type=kind, room="A102", pane=pane, time=time)
         closed = Simulation(self.plan, 5, "sun", [])
-        one = Simulation(self.plan, 5, "sun", [change("open", 1)])
         two = Simulation(self.plan, 5, "sun", [change("open", 1), change("open", 2),
                                                     change("close", 1, 566), change("close", 2, 567)])
-        for run, temp in [(closed, 21.5), (one, 16.2), (two, 14.3)]:
-            initial = run.frame(555)["rooms"][1]
-            self.assertEqual(initial["temp"], 19.8)
-            self.assertEqual(initial["nextTemp"], temp)
-            self.assertEqual(run.frame(565)["rooms"][1]["temp"], temp)
         self.assertEqual(two.frame(555)["rooms"][1]["windows"], [True, True])
         self.assertEqual(two.frame(566)["rooms"][1]["windows"], [False, True])
-        self.assertFalse(two.frame(566)["rooms"][1]["ac"])
-        self.assertTrue(two.frame(567)["rooms"][1]["ac"])
+        # Sunshift cannot see the window: the AC keeps running until the temperature proves it.
+        self.assertTrue(two.frame(556)["rooms"][1]["ac"])
+        self.assertLess(two.frame(565)["rooms"][1]["temp"], closed.frame(565)["rooms"][1]["temp"])
         with self.assertRaises(Problem):
             Simulation(self.plan, 5, "sun", [change("open", 3)])
 
@@ -31,10 +27,10 @@ class ClimateChecks(Fixture):
         sticky = Simulation(self.plan, 5, "sun", [], 29, 90)
         self.assertGreater(sticky.impact["energy"], baseline.impact["energy"])
         self.assertGreater(sticky.frame(555)["rooms"][1]["humidity"], baseline.frame(555)["rooms"][1]["humidity"])
-        opened = Simulation(self.plan, 5, "sun", [dict(type="open", room="A102", time=555, pane=p)
+        opened = Simulation(self.plan, 5, "sun", [dict(type="open", room="A102", time=575, pane=p)
                                                    for p in (1, 2)], 29)
-        self.assertEqual(opened.frame(555)["rooms"][1]["nextTemp"], 27.5)
-        self.assertFalse(opened.frame(565)["rooms"][1]["ac"])
+        self.assertTrue(opened.frame(590)["rooms"][1]["ac"])
+        self.assertEqual(opened.frame(612)["rooms"][1]["block"], "stalled")
         for run in (opened, sticky):
             for t in range(0, 1440, 25):
                 for r in run.frame(t)["rooms"]:
@@ -53,17 +49,15 @@ class ClimateChecks(Fixture):
             with self.assertRaises(Problem):
                 Simulation(self.plan, 5, "sun", [], **params)
 
-    def test_simulated_contact_loss_and_weak_compressor(self):
-        events = [dict(type=k, room="A102", time=555) for k in ("blind", "open")]
-        run = Simulation(self.plan, 5, "sun", events)
-        row = run.frame(569)["rooms"][1]
-        self.assertTrue(row["ac"] and row["blind"] and row["windowOpen"])
-        self.assertEqual(run.frame(570)["rooms"][1]["block"], "stalled")
+    def test_weak_compressor_stops_after_the_check_period(self):
         weak = Simulation(self.plan, 5, "sun", [dict(type="fault", room="A102", time=555)])
-        report = weak.frame(570)["rooms"][1]
+        self.assertTrue(weak.frame(584)["rooms"][1]["ac"])
+        self.assertTrue(weak.frame(584)["rooms"][1]["monitoring"])
+        report = weak.frame(585)["rooms"][1]
         self.assertFalse(report["ac"])
         self.assertTrue(report["light"])
-        self.assertAlmostEqual(report["failure"]["gain"], .1)
+        self.assertEqual(report["block"], "stalled")
+        self.assertLess(report["failure"]["gain"], 0.3)
 
     def test_preview_does_not_alter_tickets(self):
         case = dict(revision=1, day=5, minute=555, events=[dict(type="load", room="A103", time=555, value=6)])
@@ -88,15 +82,24 @@ class ClimateChecks(Fixture):
         bridge.reset()
         self.assertIsNone(bridge.decide(122, 5, 555)["outdoor"])
 
-    def test_live_pair_needs_two_closed_contacts(self):
+    def test_live_flat_temperature_stops_until_the_button(self):
         bridge = Bridge(self.plan)
         channel = "sunshift/sensor/A102"
-        bridge.receive(channel, '{"motion":false,"temp":17,"windows":[true,true]}', 1)
-        bridge.receive(channel, '{"windows":[true,false]}', 2)
-        row = bridge.decide(2, 5, 555)["rooms"][1]
-        self.assertEqual(row["windows"], [True, False])
+        def tick(t, **extra):
+            bridge.receive(channel, json.dumps(dict(motion=False, temp=17, **extra)), t)
+            return bridge.decide(t, 5, 555)["rooms"][1]
+        # Old window contacts in a payload are ignored.
+        self.assertTrue(tick(0, windowOpen=True, windows=[True, True])["requestedAc"])
+        for t in range(10, 1800, 10):
+            row = tick(t)
+        self.assertTrue(row["requestedAc"])
+        row = tick(1800)
+        self.assertEqual(row["block"], "stalled")
         self.assertFalse(row["requestedAc"])
-        bridge.receive(channel, '{"windows":[false,0]}', 3)
-        self.assertFalse(bridge.decide(3, 5, 555)["rooms"][1]["requestedAc"])
-        bridge.receive(channel, '{"windows":[false,false]}', 4)
-        self.assertTrue(bridge.decide(4, 5, 555)["rooms"][1]["requestedAc"])
+        self.assertFalse(tick(1810)["requestedAc"])
+        # Pressing the AC button restarts it, and the same session is not stopped again.
+        row = tick(1820, manual="on")
+        self.assertTrue(row["requestedAc"])
+        for t in range(1830, 4000, 10):
+            row = tick(t, manual="on")
+        self.assertTrue(row["requestedAc"])

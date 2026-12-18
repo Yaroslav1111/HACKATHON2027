@@ -34,13 +34,13 @@ class Adapter:
                 continue
             if not isinstance(fields, dict):
                 continue
-            for key in ("remoteTemp", "humidity", "acOn", "lightOn", "powerKw", "manual", "windowOpen"):
+            for key in ("remoteTemp", "humidity", "acOn", "lightOn", "powerKw", "manual"):
                 if key not in fields:
                     continue
                 val = fields[key]
                 if key == "manual":
                     ok = val in ("on", "off")
-                elif key in ("acOn", "lightOn", "windowOpen"):
+                elif key in ("acOn", "lightOn"):
                     ok = type(val) is bool
                 else:
                     maximum = 60 if key == "remoteTemp" else 100 if key == "humidity" else 1000

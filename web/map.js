@@ -1,6 +1,7 @@
 import {tr,esc,icon,hm,num,unit,status,mode,loc,pill,onOff,dayName,dayOptions,options,button,iconButton} from './ui.js'
 
 import {weatherPanel,climateLabel} from './weather.js'
+import {help} from './help.js'
 
 export function sectors(rooms) {
   const groups=[]
@@ -30,7 +31,7 @@ export function summary(s) {
     ['grid',tr('Из сети','Grid import'),(estimated?'≈ ':'')+kw(f.grid)],
     ['people',tr('Идут занятия','Classes in session'),`${f.rooms.filter(r=>r.mode==='class').length} <small>${tr('из','of')} ${f.rooms.length}</small>`],
   ]
-  return `<div class="summary">${entries.map(([ic,label,value])=>`<div>${icon(ic)}<div><span>${label}</span><strong>${value}</strong></div></div>`).join('')}</div>`
+  return `<div class="summary">${help('summary')}${entries.map(([ic,label,value])=>`<div>${icon(ic)}<div><span>${label}</span><strong>${value}</strong></div></div>`).join('')}</div>`
 }
 
 // The architectural layer uses the same six room positions as the HTML buttons.
@@ -65,14 +66,11 @@ function device(name, value) {
   return `<span class="device ${value==null?'unknown':value?'enabled':'disabled'}" title="${label} · ${onOff(value)}">${icon(name)}<span class="srOnly">${label} </span><span>${value==null?'?':onOff(value)}</span></span>`
 }
 
-function paneControls(room,compact=false,live=false){
+// Windows exist only as a demo scenario. Sunshift has no window sensors.
+function paneControls(room,compact=false){
   if(!room.windows)return ''
   return room.windows.map((open,i)=>{
-    if(live){
-      const title=esc(room.id)+' · '+tr('Окно ','Window ')+(i+1)+' · '+(open?tr('Открыто','Open'):tr('Закрыто','Closed'))
-      return `<span class="pane readonly${open?' opened':''}" role="img" aria-label="${title}" title="${title}"><i></i></span>`
-    }
-    const title=esc(room.id)+' · '+(open?tr('Закрыть окно ','Close window '):tr('Открыть окно ','Open window '))+(i+1)
+    const title=esc(room.id)+' · '+(open?tr('Закрыть окно ','Close window '):tr('Открыть окно ','Open window '))+(i+1)+tr(' (сценарий)',' (scenario)')
     const attrs=`data-id="${esc(room.id)}" data-pane="${i+1}" aria-label="${title}" title="${title}" aria-pressed="${open}"`
     return button('window',compact?String(i+1):'<i></i>',compact?(open?'openWindow':'window'):'',
       (compact?'paneSwitch':'pane')+(open?' opened':''),attrs)
@@ -87,7 +85,7 @@ function roomCell(room, selected, live) {
     <span class="measures"><b>${num(room.temp)}<small>°C</small></b><span>${icon('bolt')}${room.kwSource==='estimate'?'≈':''}${num(room.kw,2)} ${unit()}</span></span>
     <span class="devices">${room.online?device('fan',room.ac)+device('light',room.light):pill('offline')}
       ${room.failure?`<span class="windowFlag">${icon('warning')}</span>`:room.windowOpen?`<span class="windowFlag">${icon('openWindow')}${room.windows?.filter(Boolean).length||''}</span>`:''}</span>
-  </button>${room.windows?`<div class="panePair">${paneControls(room,false,live)}</div>`:''}</div>`
+  </button>${room.windows&&!live?`<div class="panePair">${paneControls(room)}</div>`:''}</div>`
 }
 
 function floor(s) {
@@ -104,7 +102,7 @@ function floor(s) {
     '<div class="roomSlot">'+button('addRoom',add,'add','room unassigned')+'</div>')
   return `<section class="panel floor">
     <div class="floorTop"><div>${icon('building')}${locations}</div>
-    <div class="legend">${['class','prep','idle','manual'].map(k=>pill(k)).join('')}</div></div>
+    <div class="legend">${['class','prep','idle','manual'].map(k=>pill(k)).join('')}${help('map')}</div></div>
     <div class="blueprint">
       <div class="plan ${rows.some(r=>r.id.length>8)?'longCodes':''}">
         ${cells.slice(0,3).join('')}
@@ -113,7 +111,7 @@ function floor(s) {
         ${architecture()}
       </div>
     </div>
-    <div class="floorFoot"><span>${icon('info')}${s.plan.live?tr('Условная схема этажа','Illustrative floor plan'):tr('Нажмите на окно, чтобы открыть его','Click a window to open it')}</span>
+    <div class="floorFoot"><span>${icon('info')}${s.plan.live?tr('Условная схема этажа','Illustrative floor plan'):tr('Сценарий: нажмите на окно, чтобы открыть его. Датчиков окон нет','Scenario: click a window to open it. Rooms have no window sensors')}${s.plan.live?'':help('windows')}</span>
     ${button('addRoom',add,'add','link')}</div>
   </section>`
 }
@@ -138,6 +136,20 @@ function stages(lesson, frame, live) {
   </div>`
 }
 
+// What happened in this room today, so a viewer can follow why the AC stopped.
+function story(r,rules){
+  if(!r.story?.length)return ''
+  const text={
+    opened:tr('Открыто окно (сценарий)','Window opened (scenario)'),
+    closed:tr('Окно закрыто (сценарий)','Window closed (scenario)'),
+    suspect:tr('Температура перестала меняться — ждём подтверждения','Temperature stopped changing: waiting for confirmation'),
+    stopped:tr(`Нет изменения ${rules.minutes} мин — кондиционер остановлен`,`No change for ${rules.minutes} min: AC stopped`),
+    restarted:tr('Кондиционер перезапущен кнопкой','AC restarted with the button'),
+  }
+  return `<ol class="story" aria-label="${tr('События в аудитории','Room events')}">${r.story.map(e=>
+    `<li class="${e.kind}"><b>${hm(e.minute)}</b><span>${text[e.kind]}</span></li>`).join('')}</ol>`
+}
+
 function detail(s) {
   const r=s.frame.rooms.find(v=>v.id===s.room)
   if(!r) return ''
@@ -154,37 +166,41 @@ function detail(s) {
   const auto=['class','prep'].includes(r.mode)
   const manual=r.mode==='manual'
   const forecast=!s.plan.live&&r.nextMinute>f.minute?`${tr('К','By')} ${hm(r.nextMinute)} → ${num(r.nextTemp)} °C.`:''
+  const rules=s.plan.rules
+  const scenario=!s.plan.live&&r.windowOpen?tr('Окно открыто (сценарий). Датчика нет: Sunshift заметит это только по температуре. ','Window open (scenario). There is no sensor: Sunshift can only notice it through the temperature. '):''
   const message=r.block==='stalled'?tr(
-    `Кондиционер остановлен. ${num(r.failure.initial)} → ${num(r.failure.final)} °C за ${Math.round(r.failure.seconds/60)} мин. Минимум ${num(r.failure.minimum)} °C.`,
-    `AC stopped. ${num(r.failure.initial)} → ${num(r.failure.final)} °C in ${Math.round(r.failure.seconds/60)} min. Minimum ${num(r.failure.minimum)} °C.`)
-    :r.block==='window'?tr('Окно открыто. Кондиционер отключён. ','Window open. AC disabled. ')+forecast
-    :r.monitoring?tr(`Проверка ${r.monitoring.minutes}/${s.plan.rules.minutes} мин. Изменение ${num(r.monitoring.change,2)} °C. `,`Checking ${r.monitoring.minutes}/${s.plan.rules.minutes} min. Change ${num(r.monitoring.change,2)} °C. `)+forecast
-    :r.blind&&r.windowOpen?tr('Нет сигнала окна. ','Window sensor offline. ')+forecast
+    `Кондиционер остановлен: за ${Math.round(r.failure.seconds/60)} мин температура изменилась на ${num(r.failure.gain,2)} °C (${num(r.failure.initial)} → ${num(r.failure.final)} °C), а нужно ${num(r.failure.minimum)} °C. Вероятно, открыто окно или кондиционер неисправен. Закройте окна и нажмите ${s.plan.live?'кнопку кондиционера в аудитории':'«Перезапустить»'}.`,
+    `AC stopped: in ${Math.round(r.failure.seconds/60)} min the temperature moved ${num(r.failure.gain,2)} °C (${num(r.failure.initial)} → ${num(r.failure.final)} °C); ${num(r.failure.minimum)} °C was needed. A window is probably open, or the AC is weak. Close the windows, then press ${s.plan.live?'the AC button in the room':'Restart AC'}.`)
+    :r.monitoring?tr(
+      `Ждём подтверждения: ${r.monitoring.minutes} мин нет движения к ${r.target}° (${num(r.monitoring.change,2)} °C). В ${hm(r.monitoring.decide)} Sunshift сравнит с ${hm(r.monitoring.since)}: если температура изменилась меньше чем на ${num(rules.gain)} °C, кондиционер остановится.`,
+      `Waiting for confirmation: no progress towards ${r.target}° for ${r.monitoring.minutes} min (${num(r.monitoring.change,2)} °C). At ${hm(r.monitoring.decide)} Sunshift compares with ${hm(r.monitoring.since)}: a change under ${num(rules.gain)} °C stops the AC.`)
+    :scenario?scenario+forecast
     :r.block==='weather'?tr('Автозапуск на паузе. Уличная температура в заданном диапазоне.','Automatic AC paused. Outside temperature is within the configured range.')
     :manual?tr(`Без движения ${Math.floor(r.idleSeconds/60)} мин. Отключение после 10 минут простоя.`,`Idle for ${Math.floor(r.idleSeconds/60)} min. AC stops after 10 minutes without motion.`)
     :r.mode==='prep'&&current?tr(`До занятия ${(current.start-f.minute+1440)%1440} мин. Подготовка началась за 30 минут до пары.`,`Class starts in ${(current.start-f.minute+1440)%1440} min. Preparation starts 30 minutes early.`)
     :r.mode==='class'&&current?tr(`До конца пары ${current.end-f.minute} мин. Свет останется включённым.`,`Class ends in ${current.end-f.minute} min. Lights stay on until then.`)
     :tr('Вне занятий кондиционер отключится после 10 минут без движения.','Outside class, AC shuts off after 10 minutes without motion.')
   return `<aside class="panel detail">
-    <div class="roomTitle"><h2>${esc(r.id)}</h2>${pill(mode(r))}${iconButton('editRoom',tr('Редактировать помещение','Edit room'),'edit',`data-id="${esc(r.id)}"`)}</div>
+    <div class="roomTitle"><h2>${esc(r.id)}</h2>${pill(mode(r))}${help('room')}${iconButton('editRoom',tr('Редактировать помещение','Edit room'),'edit',`data-id="${esc(r.id)}"`)}</div>
     ${metrics(s,r)}
     <div class="stateList">${states.map(([ic,label,val,display,command])=>`<div>
       ${icon(ic)}<span>${label}${ic==='fan'&&r.target?` · ${r.target}°`:''}</span>
       <b class="${val?'positive':''}">${display}</b>
       ${s.plan.live && command!=null?`<small>${tr('Команда','Command')} · ${ic==='fan'&&command?climateLabel(r.hvac):onOff(command)}</small>`:''}
     </div>`).join('')}
-    <div class="windowRow">${icon(r.windowOpen?'openWindow':'window')}<span>${tr('Окна','Windows')}</span>
-      ${s.plan.live?`<b>${r.windowOpen==null?tr('Нет данных','Unknown'):r.windowOpen?tr('Открыто','Open'):tr('Закрыто','Closed')}</b>`:
-        `<span class="windowBtns">${paneControls(r,true)}</span>${button('sensors',r.blind?tr('Без датчика','No sensor'):tr('Датчики','Sensors'),'rules','link')}`}
-    </div></div>
+    ${s.plan.live?'':`<div class="windowRow">${icon(r.windowOpen?'openWindow':'window')}<span>${tr('Окна · сценарий','Windows · scenario')}</span>
+      <span class="windowBtns">${paneControls(r,true)}</span>${button('sensors',tr('Сбои','Faults'),'rules','link')}
+    </div>`}</div>
     <div class="upcoming"><div>${icon('calendar')}<span>${r.mode==='class'?tr('Сейчас','Now'):tr('Следующее занятие','Next class')}</span>
       ${iconButton(lesson?'editLesson':'addLesson',lesson?tr('Изменить занятие','Edit class'):tr('Добавить занятие','Add class'),lesson?'edit':'add',`data-id="${lesson?.id||''}" data-room="${esc(r.id)}"`)}
     </div>
     ${lesson?`<div class="className"><b>${esc(lesson.title)}</b><span>${lesson.day!==f.day?dayName(lesson.day,true)+' ':''}${hm(lesson.start)}–${hm(lesson.end)}</span></div>${stages(lesson,f,s.plan.live)}`:`<p>${tr('Сегодня больше нет занятий','No more classes today')}</p>`}
     </div>
-    <div class="explain ${r.block==='window'||r.block==='stalled'?'attention':''}">${r.online?message:tr('Телеметрия недоступна. Команды приостановлены.','No recent telemetry. Commands are suspended.')}</div>
+    <div class="explain ${r.block==='stalled'?'attention':r.monitoring?'watching':''}">${r.online?message:tr('Телеметрия недоступна. Команды приостановлены.','No recent telemetry. Commands are suspended.')}</div>
+    ${story(r,rules)}
     ${s.plan.live?`<small>${r.online?tr('Показания получены ','Last reading ')+r.age+tr(' с назад','s ago'):tr('Ожидание показаний','Waiting for readings')}</small>`:
-      `<div class="actions">${button('motion',tr('Движение','Motion'),'motion','btn',r.motion?'disabled':'')}${auto?
+      `<div class="actions">${button('motion',tr('Движение','Motion'),'motion','btn',r.motion?'disabled':'')}${r.block==='stalled'?
+        button('on',tr('Перезапустить','Restart AC'),'fan','primary',`title="${tr('Включить кондиционер снова','Turn the AC back on')}"`):auto?
         button('addLesson',tr('Занятие','Class'),'add','btn',`data-room="${esc(r.id)}"`):
         button(manual?'off':'on',manual?tr('Выключить','AC off'):tr('Включить','AC on'),'fan','btn',`title="${tr('Кондиционер','Air conditioning')}"`)}</div>`}
     ${button('backMap',tr('Вернуться к карте','Back to map'),'map','link backMap')}
@@ -199,14 +215,14 @@ export function timeBar(s) {
     <label><input type="text" inputmode="numeric" id="clock" maxlength="5" value="${hm(s.time)}" aria-label="${tr('Время ЧЧ:ММ','Time HH:MM')}"></label></div>
     <div class="scrub"><input type="range" id="time" min="0" max="1439" value="${s.time}" aria-label="${tr('Время симуляции','Simulation time')}" aria-valuetext="${hm(s.time)}" style="--percent:${100*s.time/1439}%">
     <div>${['00','06','12','18','24'].map(h=>`<span>${h}:00</span>`).join('')}</div></div>
-    <div class="steps">${[1,10,30].map(n=>button('step','+'+n+' '+tr('мин','min'),'','btn',`data-n="${n}"`)).join('')}${iconButton('reset',tr('Сбросить симуляцию','Reset simulation'),'reset')}</div>
+    <div class="steps">${[1,10,30].map(n=>button('step','+'+n+' '+tr('мин','min'),'','btn',`data-n="${n}"`)).join('')}${iconButton('reset',tr('Сбросить симуляцию','Reset simulation'),'reset')}${help('time')}</div>
   </div>`
 }
 
 export function mapTitle(s) {
-  return `<div class="pageHead"><h1>${tr('Карта аудиторий','Room map')}</h1>${s.plan.live?'':`<span class="timeCopy">${icon('clock')}<b id="timeCopy">${hm(s.time)}</b></span>`}
+  return `<div class="pageHead"><h1>${tr('Карта аудиторий','Room map')}${help('overview')}</h1>${s.plan.live?'':`<span class="timeCopy">${icon('clock')}<b id="timeCopy">${hm(s.time)}</b></span>`}
     <div class="tools weatherTools">${weatherPanel(s)}${s.plan.live?`<b>${dayName(s.frame.day)}, ${hm(s.frame.minute)}</b>`:
-     `<label class="selectDay">${icon('calendar')}<select id="day" aria-label="${tr('День недели','Weekday')}">${dayOptions(s.day)}</select></label>${weatherSwitch(s)}`}
+     `<label class="selectDay">${icon('calendar')}<select id="day" aria-label="${tr('День недели','Weekday')}">${dayOptions(s.day)}</select></label>${weatherSwitch(s)}`}${help('weather')}
     </div></div>`
 }
 

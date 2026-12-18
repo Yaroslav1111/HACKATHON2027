@@ -1,4 +1,4 @@
-// Climate, window lockout and maintenance flow. Called by browser.cjs with a fresh database.
+// Climate, open-window detection and maintenance flow. Called by browser.cjs with a fresh database.
 const assert=require('node:assert/strict')
 
 module.exports=async function climate(page,url){
@@ -27,17 +27,28 @@ module.exports=async function climate(page,url){
   await page.goto(url)
   await page.waitForSelector('.plan')
 
-  // A positive window contact stops the AC at once; closing it restores control.
+  // Rooms have no window sensors. An open window (scenario) is noticed through the temperature:
+  // waiting for confirmation, then the AC stops and stays off until someone presses Restart.
   await select('A102')
   assert.match(await page.innerText('.detail .stateList'),/Heating/)
   await Promise.all([simulated(),page.click('.pane[data-id=A102][data-pane="1"]')])
   await page.waitForSelector('.pane.opened[data-id=A102][data-pane="1"]')
-  assert.match(await explain(),/Window open/)
-  assert.equal(await room('A102').locator('.device.enabled').count(),0)
+  assert.match(await explain(),/Window open \(scenario\)/)
+  assert.ok(await room('A102').locator('.device.enabled').count()>0,'AC keeps running without a sensor')
+  await step(10)
+  await page.waitForFunction(()=>document.querySelector('.detail .explain').innerText.includes('Waiting for confirmation'))
+  await page.waitForSelector('.story .suspect')
+  for(let i=0;i<5;i++)await step(1)
+  await page.waitForFunction(()=>document.querySelector('.detail .explain').innerText.includes('AC stopped'))
+  await page.waitForSelector('.story .stopped')
   await Promise.all([simulated(),page.click('.pane[data-id=A102][data-pane="1"]')])
   await page.waitForSelector('.pane[data-id=A102][data-pane="1"]:not(.opened)')
+  assert.match(await explain(),/AC stopped/,'closing the window is invisible to Sunshift')
+  await Promise.all([simulated(),by('on').click()])
+  await page.waitForSelector('.story .restarted')
   await page.waitForFunction(()=>document.querySelector('.detail .stateList').innerText.includes('Heating'))
-  console.log('PASS window contact lockout and recovery')
+    .catch(async e=>{console.error(await page.innerText('.detail'));throw e})
+  console.log('PASS open window noticed by temperature, AC stop and button restart')
 
   // Outdoor weather selects heating, a pause band or cooling.
   await weather(3)
@@ -60,7 +71,8 @@ module.exports=async function climate(page,url){
   await page.waitForSelector('#editForm[data-op=sensors]')
   await Promise.all([simulated(),page.click('#editForm [data-action=fault]')])
   await step(10)
-  assert.match(await explain(),/Checking/)
+  assert.match(await explain(),/Waiting for confirmation/)
+  await step(10)
   await step(10)
   await page.waitForFunction(()=>document.querySelector('.detail .explain').innerText.includes('AC stopped'))
   await page.waitForSelector('.roomSlot.stalled .room[data-id=A102]')
@@ -68,7 +80,7 @@ module.exports=async function climate(page,url){
   await page.click('a[href="#maintenance"]')
   await page.waitForSelector('.ticket')
   assert.equal(await page.locator('.ticket').count(),1)
-  assert.match(await page.innerText('.ticket'),/Heating ineffective/)
+  assert.match(await page.innerText('.ticket'),/Heating had no effect/)
   assert.equal(await page.locator('.ticket [data-action=resolve]').count(),0,'active signal cannot be resolved')
   await page.click('.ticket [data-action=work]')
   await field('technician').fill('Shift technician')

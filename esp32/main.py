@@ -22,8 +22,6 @@ last = None
 motion_at = None
 client = None
 adapter = None
-contacts = [Pin(getattr(cfg, key), Pin.IN, Pin.PULL_UP)
-            for key in ("WINDOW_PIN", "WINDOW_PIN_2") if getattr(cfg, key, None) is not None]
 if getattr(cfg, "USE_UART", False):
     adapter = Adapter(UART(2, baudrate=cfg.UART_BAUD, rx=cfg.UART_RX, tx=cfg.UART_TX, timeout=0))
 
@@ -38,23 +36,13 @@ def release():
         adapter.command(False, False, None)
 
 
-def window_state():
-    if contacts:
-        return any(pin.value() == cfg.WINDOW_OPEN_LEVEL for pin in contacts)
-    if adapter and "windowOpen" in adapter.values:
-        then, value = adapter.values["windowOpen"]
-        if value or time.ticks_diff(time.ticks_ms(), then) < 6000:
-            return value
-    return None
-
-
 def apply(topic, raw):
     global last
     msg = json.loads(raw)
     if topic != command or not all(type(msg.get(k)) is bool for k in ("heat", "light")):
         return
     hvac = msg.get("hvac", "heat" if msg["heat"] else "off")
-    if window_state() or hvac not in ("heat", "cool"):
+    if hvac not in ("heat", "cool"):
         hvac = "off"
     if hvac != "heat":
         heat.off()
@@ -88,34 +76,15 @@ while True:
         client.connect()
         client.subscribe(command)
         sent = None
-        last_window = None
         motion_at = None
         while True:
             now = time.ticks_ms()
             if adapter:
                 adapter.poll(now)
-            window = window_state()
-            if window and (heat.value() or cool.value()):
-                heat.off()
-                cool.off()
-                if adapter:
-                    adapter.command(False, bool(light.value()), None)
-            panes = [pin.value() == cfg.WINDOW_OPEN_LEVEL for pin in contacts]
-            indication = panes if len(panes) == 2 else window
-            if indication != last_window:
-                message = {"windowOpen": window}
-                if len(panes) == 2:
-                    message["windows"] = panes
-                client.publish(telemetry, json.dumps(message).encode())
-                last_window = indication
             if pir.value():
                 motion_at = now
             if sent is None or time.ticks_diff(now, sent) >= 3000:
                 report = adapter.telemetry(now) if adapter else {}
-                if window is not None:
-                    report["windowOpen"] = window
-                if len(panes) == 2:
-                    report["windows"] = panes
                 if "remoteTemp" not in report:
                     sensor.measure()
                     report["temp"] = sensor.temperature()
