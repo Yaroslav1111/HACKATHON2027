@@ -1,5 +1,8 @@
 """Assemble the hackathon submission folder: dist/Project and dist/Sunshift_Project.zip.
 
+The jury sees only README.txt, the launchers and Sunshift.exe in Project/; everything else
+goes into Project/source/, where the launchers look for app.py.
+
 Run after build-windows.ps1 so that dist/Sunshift.exe is included. Only files tracked by
 git are copied, so local databases, credentials and test output never reach the archive.
 Add Project_Summary.pdf and the presentation next to Project/ before uploading the ZIP.
@@ -17,6 +20,8 @@ ARCHIVE = DIST / "Sunshift_Project.zip"
 SKIP = (".github/", ".editorconfig", ".gitattributes", ".gitignore")
 EXECUTABLE = (".sh", ".command")
 WINDOWS_TEXT = (".cmd", ".txt")
+TOP = ("README.txt", "START_HERE_Windows.cmd", "START_HERE_macOS.command", "START_HERE_Linux.sh",
+       "Sunshift.exe")
 
 
 def tracked():
@@ -37,6 +42,7 @@ def main():
             data = source.read_bytes()
             if name.endswith(WINDOWS_TEXT):
                 data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            name = name if name in TOP else "source/" + name
             out = TARGET / name
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(data)

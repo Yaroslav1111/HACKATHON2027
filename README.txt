@@ -15,7 +15,7 @@ Windows : double-click START_HERE_Windows.cmd
 macOS   : double-click START_HERE_macOS.command (right-click > Open if blocked)
           Needs Python 3.10+ from https://www.python.org/downloads/
 Linux   : run ./START_HERE_Linux.sh  (needs python3)
-Any OS  : python app.py --open
+Any OS  : python source/app.py --open
 
 The browser opens http://127.0.0.1:8765 and a one-minute guided tour starts.
 Keep the black server window open while you use Sunshift; close it to stop.
@@ -63,14 +63,15 @@ class start until 30 minutes after, simple thermal model. Not CIU measurements.
 
 PROJECT CONTENTS
 ----------------
-app.py, database.py, schedule.sql   local web server, API and SQLite storage
-policy.py, engine.py                automation rules and minute-by-minute simulation
-live.py, esp32/, HARDWARE.md        optional hardware mode (MQTT + ESP32 per room)
-maintenance.py                      maintenance tickets
-web/                                browser interface, tour and "?" explanations
-test_*.py, qa/                      unit, browser, accessibility and MQTT tests
-README.md                           full documentation
-docs/presentation/                  pitch outline and graphics
+README.txt, START_HERE_*, Sunshift.exe    this guide, launchers, Windows app
+source/                                   all source code and documentation:
+  app.py, database.py, schedule.sql       local web server, API and SQLite storage
+  policy.py, engine.py                    automation rules and minute-by-minute simulation
+  live.py, esp32/, HARDWARE.md            optional hardware mode (MQTT + one ESP32 per room)
+  maintenance.py                          maintenance tickets
+  web/                                    browser interface, tour and "?" explanations
+  test_*.py, qa/                          unit, browser, accessibility and MQTT tests
+  README.md                               full documentation
 
 
 AI TOOLS USED
@@ -79,7 +80,7 @@ AI TOOLS USED
   tests, the guided tour and help texts, documentation and translation.
 - OpenAI Codex: code generation and editing during development.
 All AI output was reviewed by the team and checked with the automated tests
-(41 unit tests, browser flows in Chrome, accessibility checks with axe-core,
+(42 unit tests, browser flows in Chrome, accessibility checks with axe-core,
 an MQTT test with a virtual room) and by running the demo by hand.
 
 

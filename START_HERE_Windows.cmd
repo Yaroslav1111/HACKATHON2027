@@ -17,6 +17,8 @@ if not defined PY (
   echo Then double-click this file again.
   goto end
 )
+rem In the submission package the code sits in the source folder.
+if exist "%~dp0source\app.py" cd /d "%~dp0source"
 echo Starting Sunshift. Your browser will open in a moment.
 echo Keep this window open while you use Sunshift. Close it to stop.
 %PY% app.py --open
