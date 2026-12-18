@@ -1,10 +1,10 @@
-# Sunshift · Локальный стенд MQTT
+# Sunshift · Local MQTT test bench
 
-Режим демонстрации не посылает команды оборудованию. Для стенда нужны отдельный брокер в изолированной сети, сервер и ESP32 с MicroPython. Для чтения именно датчика пульта и показаний счётчика нужен совместимый с оборудованием адаптер. Протокол конкретной модели CIU неизвестен.
+The demo mode never sends commands to equipment. A hardware bench needs a separate broker on an isolated network, the server and one ESP32 with MicroPython per room. Reading the AC remote's own temperature sensor and a power meter needs an adapter that is compatible with the installed equipment. The protocol of the CIU units is not known yet.
 
-## 1. Сервер
+## 1. Server
 
-Установите зависимости командой `python -m pip install -r requirements.txt`. В PowerShell укажите реквизиты тестового брокера.
+Install the dependency with `python -m pip install -r requirements.txt`. Set the test broker credentials in PowerShell:
 
 ```powershell
 $env:MQTT_HOST = '192.168.1.10'
@@ -14,49 +14,49 @@ $env:MQTT_PASSWORD = [Net.NetworkCredential]::new('',(Read-Host -AsSecureString)
 python app.py --mqtt --open
 ```
 
-При первом запуске в отдельной базе live.sqlite3 нет аудиторий. Добавьте их и занятия на сайте. Код комнаты должен точно совпадать с ROOM в config.py. Время берётся с компьютера сервера. Выберите правильный часовой пояс. Новое расписание действует сразу после сохранения. Тестовые переключатели погоды и времени в этом режиме недоступны.
+On first start the separate `live.sqlite3` database has no rooms. Add rooms and classes in the browser. A room code must match `ROOM` in the board's `config.py` exactly. Time comes from the server's clock, so set the correct time zone. A saved timetable applies at once. Simulation controls (time, weather, window scenarios) are hidden in this mode.
 
-Импорт CSV при создании базы — `python app.py --mqtt weekly.csv --db local-data/pilot.sqlite3 --open`. Формат в weekly.example.csv, необязательный пятый столбец title. Дни недели от 1 до 7, начиная с понедельника. Повторный запуск не перезаписывает SQLite. Для Windows-сборки вместо `python app.py` используйте `.\Sunshift.exe`.
+To import a CSV when the database is created: `python app.py --mqtt weekly.csv --db local-data/pilot.sqlite3 --open`. The format is in `weekly.example.csv`; the fifth column, title, is optional. Weekdays run from 1 (Monday) to 7. Restarting does not overwrite an existing SQLite file. With the Windows build use `.\Sunshift.exe` instead of `python app.py`.
 
-## 2. Обмен
+## 2. Messages
 
-Используйте отдельные учётные записи с правами брокера на конкретные темы. Отключите анонимный доступ и retained-сообщения. Передавайте JSON без retain с QoS 0. Исключение — уведомления о заявках: сервер публикует их с QoS 1.
+Give each device its own broker account limited to its topics. Disable anonymous access and retained messages. Send JSON without retain at QoS 0. The exception is ticket notifications, which the server publishes at QoS 1.
 
-| Издатель | Тема | Пример |
+| Publisher | Topic | Example |
 |---|---|---|
-| Измеритель корпуса | sunshift/power | `{"solar":10,"base":2,"outdoor":12,"humidity":65}` |
-| Метеостанция (необязательно) | sunshift/weather | `{"outdoor":12,"humidity":65,"clouds":40}` |
-| ESP32 A101 | sunshift/sensor/A101 | `{"temp":18,"remoteTemp":19.7,"humidity":49,"motion":false,"acOn":true,"lightOn":false,"powerKw":0.62,"windows":[false,false]}` |
-| Счётчик A101 (необязательно) | sunshift/meter/A101 | `{"powerKw":0.62}` |
-| Сервер | sunshift/cmd/A101 | `{"heat":true,"cool":false,"ac":true,"hvac":"heat","light":false,"class":false,"target":22}` |
-| Сервер | sunshift/maintenance/tickets | `{"event":"created","eventId":7,"ticket":3,"room":"A101","kind":"power",...}` |
+| Building meter | sunshift/power | `{"solar":10,"base":2,"outdoor":12,"humidity":65}` |
+| Weather station (optional) | sunshift/weather | `{"outdoor":12,"humidity":65,"clouds":40}` |
+| ESP32 A101 | sunshift/sensor/A101 | `{"temp":18,"remoteTemp":19.7,"humidity":49,"motion":false,"acOn":true,"lightOn":false,"powerKw":0.62}` |
+| Room meter A101 (optional) | sunshift/meter/A101 | `{"powerKw":0.62}` |
+| Server | sunshift/cmd/A101 | `{"heat":true,"cool":false,"ac":true,"hvac":"heat","light":false,"class":false,"target":22}` |
+| Server | sunshift/maintenance/tickets | `{"event":"created","eventId":7,"ticket":3,"room":"A101","kind":"power",...}` |
 
-- solar — генерация в кВт, base — фоновая нагрузка без управляемых комнат в кВт. Повторять не реже раза в 5 секунд. Дополнительный градус при подготовке доступен только при полных свежих данных и достаточной генерации.
-- Обязательны motion (логический тип) и хотя бы одна температура в °C. remoteTemp — температура воздуха от пульта, а не уставка. Она имеет приоритет перед temp. Не присылайте уставку вместо измерения.
-- acOn и lightOn — подтверждённые состояния. Если обратной связи нет, панель показывает неопределённое состояние и отдельно запрос сервера. powerKw — фактическая мощность комнаты. Без неё при наличии обоих состояний используется явно помеченная оценка по номиналу. Без данных всех помещений общая нагрузка не выводится.
-- Вне занятия начало ручной работы определяется по фронту acOn или разовому событию `"manual":"on"`. При ручном отключении можно отправить `"manual":"off"`. Не повторяйте событие в каждом пакете. motionAgeMs — возраст последнего импульса в миллисекундах. Постоянная единица acOn сама по себе не обнуляет таймер.
-- outdoor — уличная температура в °C. Ниже порога «Обогрев ниже» сервер выбирает нагрев, от порога «Охлаждение от» — охлаждение, между ними автозапуск по расписанию на паузе. Без свежего outdoor (2 минуты) режим выбирается по температуре в комнате. humidity и clouds — справочные значения в процентах.
-- windowOpen или windows (массив из двух логических значений для двух створок) — состояние сухих контактов окон. Открытое окно сразу снимает запрос кондиционера. Без датчиков окон управление продолжается, а неисправность выявляется только по отсутствию изменения температуры. Если при работе кондиционера температура за заданный период меняется меньше порога, сервер останавливает его и открывает заявку «Нет прогрева» или «Нет охлаждения».
-- sunshift/meter/КОД передаёт мощность отдельного счётчика. Каждое значение сразу сверяется с порогами мощности, поэтому кратковременный пик тоже создаёт заявку. Пороги задаются на странице «Заявки».
-- sunshift/maintenance/tickets — события created, escalated, repeated, cleared, working и closed. Сервер хранит очередь в SQLite и повторяет доставку с тем же eventId, пока брокер не подтвердит приём. Получатель должен отбрасывать повторы по eventId.
-- hvac — off, heat или cool. heat и cool дублируют его логическими полями для простых реле, ac — общий запрос работы кондиционера, target — уставку либо null при отключении. Реализуйте локальный термостат и минимальный интервал перезапуска согласно паспорту техники. При отсутствии телеметрии комнаты в течение 20 секунд сервер прекращает посылать ей команды. Плата снимает запросы через 10 секунд без обновления. Показания температуры и мощности не используются как доказательство физического состояния выключателя.
+- `solar` is generation in kW and `base` is the building load without the controlled rooms, in kW. Send at least every 5 seconds. The extra preparation degree is used only when all data is fresh and solar covers the load.
+- `motion` (boolean) and at least one temperature in °C are required. `remoteTemp` is the air temperature measured by the AC remote, not its setpoint, and takes priority over `temp`.
+- `acOn` and `lightOn` are confirmed states. Without feedback the panel shows the state as unknown next to the server's request. `powerKw` is the room's measured power. Without it, and with both states known, a clearly labelled estimate from rated power is used. The total load is hidden until every room reports.
+- Outside class, manual use starts on a rising edge of `acOn` or a one-off `"manual":"on"` event; `"manual":"off"` reports a manual stop. Do not repeat the event in every packet. `motionAgeMs` is the age of the last motion pulse in milliseconds. A constant `acOn` alone does not reset the idle timer.
+- `outdoor` is the outdoor temperature in °C. Below the "Heat below" threshold the server heats, from "Cool from" it cools, and in between scheduled AC pauses. Without a fresh `outdoor` (2 minutes) the room temperature decides. `humidity` and `clouds` are informational percentages.
+- **Rooms have no window sensors.** While the AC runs and the room is at least 1 °C from the target, the server watches the temperature. If it moves less than the minimum change (default 0.3 °C) during the check period (default 30 minutes), the server assumes an open window or a weak unit, stops the AC and opens a "Heating had no effect" or "Cooling had no effect" ticket. The AC stays off until someone presses its button (a `"manual":"on"` event or a rising `acOn` edge). After that restart it runs normally: during class it is not stopped again, and outside class it stops after 10 minutes without motion. Older firmware fields `windowOpen` and `windows` are ignored.
+- `sunshift/meter/CODE` reports a separate room meter. Each value is checked against the power thresholds at once, so a short peak also opens a ticket. Thresholds are set on the Maintenance page.
+- `sunshift/maintenance/tickets` carries the events created, escalated, repeated, cleared, working and closed. The server keeps an outbox in SQLite and resends with the same `eventId` until the broker acknowledges it. Receivers must drop duplicates by `eventId`.
+- `hvac` is off, heat or cool. `heat` and `cool` repeat it as booleans for simple relays, `ac` is the overall AC request and `target` is the setpoint or null when off. Implement a local thermostat and the minimum restart interval from the equipment manual. If a room sends no telemetry for 20 seconds, the server stops sending it commands. The board drops its requests after 10 seconds without an update. Temperature and power readings are never treated as proof of a physical switch position.
 
 ## 3. ESP32
 
-Установите MicroPython и umqtt.simple. Скопируйте esp32/config.example.py как config.py на плату, заполните реквизиты и загрузите esp32/main.py и esp32/adapter.py. Для стенда предусмотрены DHT22 на GPIO 4, PIR на GPIO 27 и логические запросы нагрева на GPIO 25, охлаждения на GPIO 32 и света на GPIO 26. Контакты окон подключаются к выводам WINDOW_PIN и WINDOW_PIN_2 в config.py. При открытом окне плата сама снимает нагрев и охлаждение, не дожидаясь сервера. Датчик температуры можно не устанавливать, если адаптер стабильно передаёт remoteTemp. Без обоих датчиков управление приостанавливается.
+Install MicroPython and `umqtt.simple`. Copy `esp32/config.example.py` to the board as `config.py`, fill in the credentials and upload `esp32/main.py` and `esp32/adapter.py`. The bench uses a DHT22 on GPIO 4, a PIR on GPIO 27 and logic-level requests for heating on GPIO 25, cooling on GPIO 32 and lighting on GPIO 26. The DHT22 can be omitted when the adapter reliably sends `remoteTemp`. Without either sensor, control is suspended.
 
-При USE_UART=True плата ожидает от внешнего адаптера совместимого пульта или системы управления строки JSON с окончанием LF. Значения по умолчанию — UART2, 115200 бит/с, RX 16 и TX 17. Передавайте не реже раза в 3 секунды строки до 384 байт, например:
+With `USE_UART=True` the board expects LF-terminated JSON lines from an adapter for a compatible remote or building controller. Defaults: UART2, 115200 baud, RX 16, TX 17. Send lines of up to 384 bytes at least every 3 seconds, for example:
 
 ```json
 {"remoteTemp":20.2,"powerKw":0.62,"acOn":true,"lightOn":true}
 ```
 
-Поля обновляются независимо. Значение старше 6 секунд исключается из следующего отчёта. Плата отправляет адаптеру запрос вида `{"ac":true,"light":true,"target":21,"leaseMs":10000}`. Адаптер должен снять запросы при истечении срока. Это интерфейс проекта, а не универсальный протокол кондиционеров. Конкретный ИК-, BLE- или проводной шлюз, интеграция инвертора и счётчик подбираются после идентификации оборудования.
+Fields update independently. A value older than 6 seconds is left out of the next report. The board sends the adapter requests such as `{"ac":true,"light":true,"target":21,"leaseMs":10000}`. The adapter must drop requests when the lease expires. This is a project interface, not a universal AC protocol. The actual IR, BLE or wired gateway, inverter integration and meter are chosen after the equipment is identified.
 
-## 4. Границы стенда
+## 4. Bench limits
 
-Испытания проходят на логических выходах, без коммутации силовых цепей. Не подключайте GPIO к сетевому питанию. Заранее предусмотрите независимое ручное управление, аварийное освещение и безопасный режим потери связи. Перед пилотом нужны инженерная проверка, согласование с IT-службой и отдельный защищённый сегмент. Тестовая плата использует MQTT без TLS. Для реальной установки потребуется защищённый транспорт с проверкой сертификатов на обоих концах. Сервер поддерживает указание пути к CA через MQTT_CA.
+Tests use logic-level outputs only, without switching mains circuits. Never connect GPIO to mains power. Provide independent manual control, emergency lighting and a safe loss-of-connection mode in advance. A pilot needs an engineering review, agreement with IT and a separate secured network segment. The test board uses MQTT without TLS; a real installation needs encrypted transport with certificate checks at both ends. The server accepts a CA path in `MQTT_CA`.
 
-## 5. Проверка без устройств
+## 5. Testing without devices
 
-Команда `node qa/mqtt.cjs --ui` создаёт одноразовый брокер только на 127.0.0.1. Виртуальная комната T1 передаёт температуру пульта, состояние света, кондиционера и счётчика. Скрипт проверяет новый урок, старт за 30 минут, завершение, движение, ручное включение и редактирование через Chrome. Не запускайте mqtt_check.py против рабочего брокера.
+`node qa/mqtt.cjs --ui` starts a throwaway broker on 127.0.0.1 only. A virtual room T1 sends the remote temperature, light, AC and meter readings. The script checks a new class, the 30-minute start, the end of class, motion, manual start and editing through Chrome. Never run `mqtt_check.py` against a production broker.

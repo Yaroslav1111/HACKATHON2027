@@ -1,60 +1,94 @@
 # Sunshift · CIU Campus Energy
 
-Карта аудиторий с редактируемым недельным расписанием и автоматическим управлением климатом и светом. Демо работает локально без сети и оборудования. В режиме MQTT сервер использует отдельную базу и реальные сообщения устройств.
+**Track 02 · Campus Energy.** Sunshift prepares classrooms from the university timetable, keeps them comfortable during class and stops wasting electricity on empty or badly ventilated rooms.
 
-## Запуск
+The demo runs on one computer with no internet, no hardware and no accounts. Every number on screen is labelled as simulated.
 
-- **Windows-сборка.** Распакуйте архив и откройте `Sunshift.exe`. Python не нужен.
-- **Из исходников на Windows.** Установите Python 3.10+ и откройте `start.cmd`.
-- **В терминале.** В папке проекта выполните `python app.py --open`. На Linux и macOS команда может называться `python3`. Для симуляции не нужны пакеты из pip.
+## Run it in one step
 
-Браузер откроется автоматически. Адрес по умолчанию — http://127.0.0.1:8765. Если порт занят, демо выберет свободный и напечатает его в окне сервера. Параметр `--port 8860` задаёт фиксированный порт. Во время демонстрации оставьте окно открытым. Для остановки нажмите Ctrl+C. Интерфейс доступен только с компьютера, на котором работает сервер.
+| You have | Do this |
+|---|---|
+| Windows | Double-click **`START_HERE_Windows.cmd`**. It opens `Sunshift.exe` if it is in the folder, otherwise Python. |
+| macOS | Double-click **`START_HERE_macOS.command`**. If macOS blocks it, right-click → Open. Needs Python 3.10+ (`python3`). |
+| Linux | Run **`./START_HERE_Linux.sh`**. Needs Python 3.10+. |
+| Any terminal | `python app.py --open` (or `python3`). The demo needs no pip packages. |
 
-Для английского интерфейса нажмите EN или добавьте `?lang=en` к адресу. Открывать файл web/index.html отдельно не нужно.
+Your browser opens at http://127.0.0.1:8765 and a short guided tour starts. Keep the server window open while you use it, and press Ctrl+C or close the window to stop it. If port 8765 is busy, Sunshift picks a free one and prints it.
 
-## Демо за две минуты
+Every section has a **?** button that explains what it does and which problem it solves. The **Tour** button in the header replays the tour. **RU** switches the interface to Russian.
 
-Начальная сцена — пятница, 09:15. Если демонстрационные записи уже изменены, возьмите чистую временную базу через `python app.py --db local-data/showcase.sqlite3 --open` с новым именем файла.
+## The problem
 
-1. Выберите **A102**. Занятие начинается в 09:30. Введите 08:59 в поле времени, нажмите Enter, затем **+1 мин**. С 09:00 кондиционер включён, свет выключен. Переключите погоду. При нехватке солнца подготовка продолжается с питанием из сети.
-2. Введите 09:30. Статус изменится на «Занятие». Свет горит даже без движения. В 10:30 пара закончится, и оба прибора выключатся при отсутствии движения и следующей подготовки.
-3. Сбросьте симуляцию кнопкой с круговой стрелкой и выберите **A106**. Нажмите «Включить», затем **+10 мин**. Кондиционер ещё работает. Добавьте минуту, и он остановится. Повторите опыт с кнопкой «Движение», чтобы продлить работу.
-4. Откройте **Расписание**. Перенесите Physics с 09:30 на 10:00. Карта покажет начало подготовки в 09:30. Для демонстрации перезапустите сервер и проверьте, что правка осталась.
-5. Нажмите на погоду в заголовке и выберите «Жарко». Кондиционеры перейдут на охлаждение. При «Комфортно» автозапуск встанет на паузу. Нажмите на окно аудитории на карте — кондиционер отключится сразу.
-6. В карточке **A102** откройте «Датчики» и включите «Слабая работа кондиционера». Добавьте 20 минут. Сервер остановит кондиционер и откроет заявку на вкладке **Заявки**.
-7. В разделе **Энергия** сравните импорт из сети, общее потребление и время занятий в холодных комнатах. Показатели демонстрационные. Более комфортный режим может увеличить расход даже при меньшей покупке энергии из сети.
+Classrooms are heated or cooled by hand or by fixed timers. Rooms are often still cold when class starts, and they keep running after everyone leaves. Air conditioning runs against open windows, and a weak unit can waste energy for weeks without anyone noticing.
 
-## Расписание и помещения
+## What Sunshift does
 
-- На вкладке «Расписание» выберите день и аудиторию. Карандаш изменяет запись, корзина удаляет после подтверждения. Нажатие на код аудитории переносит на карту. В симуляции при переходе из занятия выбирается его начало.
-- В разделе «Аудитории» задайте код, корпус, этаж, номинальную мощность кондиционера и освещения. Для демо дополнительно задаётся исходная температура. Переименование переносит расписание. Перед удалением комнаты перенесите или удалите её занятия.
-- Время указано в 24-часовом формате. Занятия одной аудитории не могут пересекаться. Окончание в 00:00 означает конец дня. Занятие через полночь запишите двумя отрезками.
-- Карта условная. На этажах свыше шести аудиторий появляются дополнительные секции. Размещение зависит от сортировки кодов. Фактическую геометрию CIU предстоит сверить с планом здания.
-- Данные SQLite хранятся в `%LOCALAPPDATA%\Sunshift\demo.sqlite3` на Windows или `~/.local/share/Sunshift/demo.sqlite3` на других ОС. Для MQTT используется `live.sqlite3`. Путь можно задать через `--db`. Существующая база не заполняется повторно.
-- Кнопка «Скачать копию» сохраняет помещения и расписание в JSON. Демо поддерживает восстановление с проверкой данных и подтверждением замены. Ручные события привязаны к минуте и дню в открытой вкладке и сбрасываются при обновлении страницы. Сброс симуляции очищает демо-заявки, но не удаляет расписание и правила.
-- У каждого компьютера своя база. Команда может переносить расписание через JSON. Файл базы, реальные расписания и реквизиты MQTT не следует публиковать в Git.
+- **Follows the timetable.** AC starts 30 minutes before each class and stops when it ends, unless the next class follows. Lights stay on for the whole class and follow motion otherwise.
+- **Follows the weather.** Below 20 °C outside it heats, from 28 °C it cools, and in between automatic AC pauses. With spare solar power, preparation heats or cools one extra degree.
+- **Notices open windows without sensors.** Rooms have no window contacts. If the AC runs but the temperature barely moves towards the target for 30 minutes, Sunshift first shows *waiting for confirmation*, then stops the AC and explains why. Only a person pressing the AC button restarts it. After that restart it runs normally until the class ends or, outside class, until 10 minutes pass without motion.
+- **Opens maintenance tickets.** A stopped AC, a room above 5 kW or any draw at night (22:00–06:00) opens one ticket per room and problem, with the evidence.
+- **Measures the impact.** The Energy page compares a full simulated day with and without Sunshift: grid import and total electricity (environmental benefit) and class minutes in rooms that are too cold or too hot (student benefit).
 
-## Правила
+## Two-minute demo
 
-Кондиционер получает разрешение за 30 минут до занятия и до конца пары. При смежных занятиях или новой подготовке отключения между ними нет. После пары свет переходит на датчик движения с удержанием в течение минуты. Вне расписания ручное включение запускает отдельный таймер. Каждое движение продлевает его. После **более 600 секунд** тишины сервер снимает запрос. Модель пересчитывается по минутам, а MQTT использует монотонные секунды.
+The demo starts on Friday at 09:15 with six rooms in Block A.
 
-При достаточной генерации на подготовке цель составляет 22 °C, иначе 21 °C. По умолчанию приоритет у готовности аудитории. Допущения и базовый сценарий приведены под графиком. Мощность на карте выражена в кВт, расход за сутки в кВт·ч. Данные датчика пульта, резервного датчика, расчётной нагрузки и фактического счётчика помечены отдельно.
+1. **Everyday use.** Select **A102**. Its Physics class starts at 09:30. Type `08:59`, press Enter, then **+1 min**. At 09:00 the AC starts preparing the room. At 09:30 the status changes to *In class* and the lights stay on without motion.
+2. **Open window.** Press reset (circular arrow), select A102 and click one of its windows. This is a scenario: Sunshift cannot see it. Press **+10 min**. The room card says *waiting for confirmation*. Press **+1 min** five times. At 09:30 the AC stops, the room shows a warning, and the timeline shows each step. A ticket appears under **Maintenance**. Press **Restart AC** to turn it back on.
+3. **What if it is warmer?** Click the outdoor weather and choose **Mild** (25 °C). Automatic AC pauses. Choose **Hot** (29 °C) and the rooms cool instead.
+4. **Impact.** Open **Energy** and compare the day with and without Sunshift.
+5. **Timetable.** Open **Timetable** and move a class. The map follows. Changes survive a restart.
 
-## Погода, окна и заявки
+To start over from the original data, use a new database file: `python app.py --db local-data/clean.sqlite3 --open`.
 
-- Уличная температура выбирает режим: ниже 20 °C — обогрев, от 28 °C — охлаждение, между ними автозапуск по расписанию на паузе. Ручное включение работает и в паузе. Пороги меняются кнопкой «Пороги и правила» на вкладке «Заявки» и сохраняются в базе и резервной копии JSON.
-- У каждой аудитории два окна. Открытое окно сразу снимает запрос кондиционера. Если температура за 15 минут работы меняется меньше чем на 0,3 °C, кондиционер останавливается и открывается заявка. Отдельная заявка создаётся при мощности выше 5 кВт или любом потреблении ночью с 22:00 до 06:00.
-- По каждой аудитории и типу проблемы открыта не больше одной заявки. Закрыть её можно только после снятия сигнала. В режиме MQTT сервер отправляет события заявок в тему `sunshift/maintenance/tickets`.
+## Simulated results (one Friday, six rooms, clear sky)
 
-## Проверки и сборка
+| Scenario | Baseline | Sunshift | Change |
+|---|---:|---:|---:|
+| 12 °C · class minutes below 20 °C | 78 | 0 | −78 |
+| 12 °C · grid import | 29.17 kWh | 29.00 kWh | −0.17 kWh |
+| 12 °C · total electricity | 56.72 kWh | 57.67 kWh | +0.95 kWh |
+| 25 °C · total electricity | 50.87 kWh | 49.65 kWh | −1.22 kWh |
+| 29 °C · class minutes above 26 °C | 29 | 0 | −29 |
 
-- CI на каждый Pull Request запускает юнит-тесты, браузерные сценарии, MQTT-проверку и проверку режима разработки.
-- `python -m unittest -v` проверяет расписание, API, автоматику, интеграцию с адаптером и расчёты без оборудования.
-- Для браузерной проверки нужен Chrome и Node.js. Выполните `npm install --prefix qa --ignore-scripts`, затем `node qa/browser.cjs`. Для проверки готового EXE — `node qa/browser.cjs dist/Sunshift.exe`. Скрипт создаёт отдельную временную базу в test-results. Параметр `--climate` запускает только сценарий погоды, окон и заявок.
-- Для разработки интерфейса запустите `dev.cmd` или `python dev.py --open`. Страница сама обновится после правки файлов в web, а сервер перезапустится после правки Python. Кнопка «Идея» сохраняет заметки в `local-data/ideas.jsonl`. Проверка — `node qa/preview.cjs`.
-- Для проверки с изолированным брокером установите `python -m pip install -r requirements.txt` и зависимости qa. Выполните `node qa/mqtt.cjs --ui`. Подробности приведены в [HARDWARE.md](HARDWARE.md).
-- Для собственной Windows-сборки выполните `python -m pip install pyinstaller -r requirements.txt`, затем в PowerShell запустите `.\build-windows.ps1`. Результат — `dist/Sunshift.exe`.
+These are estimates from a simple model, not CIU measurements. In cold weather Sunshift spends slightly more electricity in total because it warms rooms before students arrive, but it buys less from the grid and students stop sitting in the cold. The baseline starts AC when class starts and leaves it on for 30 minutes after; its lights go out for 5 of every 15 class minutes without motion. The building base load is 2 kW. Model assumptions are listed under the chart on the Energy page.
 
-## Работа команды
+## Timetable and rooms
 
-Данные и API находятся в database.py, schedule.sql и app.py. Автоматика и устройства — в engine.py, policy.py, live.py и esp32. Заявки — в maintenance.py. Интерфейс — в web. Ветки создавайте от актуального состояния проекта, работайте через Pull Request с проверкой одного коллеги. Для получения текущей версии используйте `git switch codex/campus-energy` и `git pull --ff-only`. Шрифт Manrope включён по лицензии [SIL OFL](web/manrope-license.txt).
+- Pick a day and room on **Timetable**. The pencil edits, the bin deletes after confirmation. Clicking a room code jumps to the map.
+- **Rooms** sets the code, block, floor and rated AC and lighting power. Renaming a room moves its classes. Move or delete a room's classes before deleting the room.
+- Times are 24-hour. Classes in one room cannot overlap. An end time of 00:00 means midnight.
+- The floor map is illustrative. Floors with more than six rooms get extra sections.
+- Data is stored in SQLite at `%LOCALAPPDATA%\Sunshift\demo.sqlite3` on Windows or `~/.local/share/Sunshift/demo.sqlite3` elsewhere. Hardware mode uses `live.sqlite3`. `--db` sets another path.
+- **Export backup** saves rooms, classes and rules as JSON. **Restore** validates the file and asks before replacing data. Resetting the simulation clears demo tickets but keeps the timetable and rules.
+
+## Hardware mode
+
+`python app.py --mqtt` connects to an MQTT broker and controls ESP32 boards, one per room. Simulation controls are hidden in this mode. See [HARDWARE.md](HARDWARE.md).
+
+## Project structure
+
+| Part | Files |
+|---|---|
+| Web server and API | `app.py` |
+| Database | `database.py`, `schedule.sql` |
+| Shared rules (climate, power, open-window check) | `policy.py` |
+| Simulation and baseline comparison | `engine.py` |
+| Hardware bridge (MQTT) | `live.py` |
+| Maintenance tickets | `maintenance.py` |
+| Room controller firmware (MicroPython) | `esp32/` |
+| Interface, tour and ? explanations | `web/` |
+| Tests | `test_*.py`, `qa/` |
+
+## Checks and builds
+
+- `python -m unittest -v` tests the timetable, API, automation, open-window check, tickets and hardware bridge without devices.
+- Browser tests need Chrome and Node.js: `npm install --prefix qa --ignore-scripts`, then `node qa/browser.cjs`. Add `--climate` to run only the weather, window and ticket flow. `node qa/browser.cjs dist/Sunshift.exe` tests the Windows build.
+- `node qa/mqtt.cjs` runs a private MQTT broker on 127.0.0.1 and a virtual room. It needs `python -m pip install -r requirements.txt`.
+- `python dev.py --open` (or `dev.cmd`) reloads the page when files in `web/` change. `node qa/preview.cjs` tests it.
+- GitHub Actions runs all of the above on every pull request.
+- Windows build: `python -m pip install pyinstaller -r requirements.txt`, then `.\build-windows.ps1` in PowerShell. `python package.py` then assembles the submission folder `dist/Project` and `dist/Sunshift_Project.zip`.
+
+## Credits
+
+Manrope font under the [SIL Open Font License](web/manrope-license.txt). See README.txt for the AI and open-source tools used.

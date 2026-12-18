@@ -1,13 +1,13 @@
-## Что изменилось
+## What changed
 
 Closes #
 
-## Как проверить
+## How to check
 
 1.
 
-## Перед слиянием
+## Before merging
 
-- [ ] Проверил изменения локально
-- [ ] Проверил diff на секреты и лишние файлы
-- [ ] Сообщил команде об изменениях API или настроек, если они есть
+- [ ] Checked the change locally
+- [ ] Checked the diff for secrets and stray files
+- [ ] Told the team about API or settings changes, if any

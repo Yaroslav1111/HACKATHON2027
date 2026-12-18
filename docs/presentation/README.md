@@ -1,98 +1,96 @@
-# Sunshift • Материал для презентации
+# Sunshift · Presentation material
 
 **CIU Inter-University Hackathon 2026 · Sustainable Campus 2030 · Track 02 — Campus Energy**
 
 **Sunshift. Comfortable classrooms, powered by the campus timetable.**
 
-Основной сюжет — студент приходит к первой паре в уже тёплую аудиторию, свет не гаснет посреди лекции, а после занятия университет перестаёт тратить электричество на пустое помещение. Начните с проблемы студента. Оборудование и архитектуру покажите после демонстрации пользы.
+The submission allows **90 seconds**. It must show everyday use (A), one changed constraint (B), both benefits and one limitation, with simulations labelled. Start with the student's problem; show hardware and architecture only after the benefit.
 
-## Предлагаемые семь слайдов
+## Seven slides (about 12 seconds each)
 
-Текст в кавычках можно вставлять на слайды. Пояснения ниже предназначены выступающим.
+Quoted text can go on the slides as is. Notes below are for the speaker.
 
-### 1. “Class starts at 09:30. Why does heating start at 09:30?”
+### 1. "Class starts at 09:30. Why does heating start at 09:30?"
 
-> A student has five minutes between classes. The next classroom is cold. During the lecture, the lights switch off when everyone sits still.
+> A student has a short break. The next classroom is cold. During the lecture, the lights switch off when everyone sits still.
 
-Сценарий для жюри вымышленный. Два ограничения — короткая перемена и холодная аудитория. Студент не успевает прогреть её сам. Отдельная проблема — датчик движения не видит неподвижную группу.
+A fictional scenario with two constraints: a short break and a cold room. The student cannot warm the room in time, and a motion sensor does not see a still group.
 
-### 2. “The room gets ready before students arrive.”
+### 2. "The room is ready before students arrive." (A · everyday use)
 
 > 09:00 · Prepare A102<br>
-> 09:30 · Keep the lights on throughout the lecture<br>
+> 09:30 · Keep the lights on for the whole lecture<br>
 > 10:30 · Stop scheduled AC and return lighting to motion control
 
-Покажите [карту](room-map.png). В 09:15 зелёные комнаты заняты, жёлтые готовятся, серые свободны. Внутри видны температура, текущая мощность, кондиционер и свет. Затем покажите [редактор расписания](timetable.png). Если следующая пара или её подготовка уже началась, выключения между ними нет. При ручном включении вне расписания кондиционер отключается после более чем 10 минут без движения.
+Show the [room map](room-map.png). At 09:15 green rooms are in class, yellow ones are preparing, grey ones are free. Then show the [timetable editor](timetable.png). No stop happens between back-to-back classes. AC switched on by hand outside class stops after 10 minutes without motion.
 
-### 3. “What if the weather changes?”
+### 3. "What if the weather changes?" (B · one changed constraint)
 
 > 19 °C · Heat gently<br>
 > 25 °C · Skip automatic AC<br>
 > 29 °C · Cool the room
 
-Меняем только наружную температуру, сохраняя расписание. Ниже 20 °C система выбирает обогрев. От 20 °C включительно до 28 °C исключительно автоматический климат на паузе. С 28 °C выбирается охлаждение. Это изменяемые настройки прототипа. Модель учитывает солнечную выработку и фоновую нагрузку. При достаточном солнце во время подготовки она может нагреть или охладить комнату на один дополнительный градус. Облачность не прерывает занятие.
+Only the outdoor temperature changes; the timetable stays the same. Below 20 °C Sunshift heats, from 20 °C up to 28 °C automatic AC pauses, from 28 °C it cools. These thresholds are editable. With spare solar power during preparation, the room is heated or cooled one extra degree.
 
-### 4. “One local server. One controller per classroom.”
+### 4. "An open window is noticed without a sensor."
 
-> The server combines schedules, weather and solar output. Each ESP32 reports room conditions over the campus network and receives control requests.
+> Window open → temperature stops moving → waiting for confirmation → AC stopped<br>
+> Only a button press turns it back on
 
-Используйте [схему архитектуры](architecture.svg). На сервере Python и SQLite. Обмен по MQTT внутри локальной сети. На стороне комнаты нужны ESP32, датчики движения и окна, источник температуры, измеритель мощности, совместимые интерфейсы света и кондиционера. Датчик пульта имеет приоритет, если доступен через адаптер. Демо работает без интернета. Камеры и распознавание лиц не используются.
+Rooms have no window sensors. If the AC runs but the temperature moves less than 0.3 °C towards the target in 30 minutes (and the room is at least 1 °C from the target), Sunshift stops the AC and explains why on the map, with a timeline: window opened, waiting for confirmation, AC stopped. The same check catches a weak or failing AC. A person restarts it with the AC button; after that it runs normally until the class ends. A maintenance ticket records the evidence. Above 5 kW per room or any draw at night (22:00–06:00) also opens a ticket.
 
-### 5. “An open window stops the AC. A power spike alerts maintenance.”
+### 5. "One local server. One controller per classroom."
 
-> Open window → AC paused<br>
-> Poor temperature response → inspect the room<br>
-> Above 5 kW or unexpected night load → maintenance ticket
+> The server combines the timetable, weather and solar output. Each ESP32 reports room conditions over the campus network and receives control requests.
 
-Контакт окна подтверждает открытие. Отсутствие прогресса температуры само по себе не доказывает, что открыто окно. Если за 15 минут нагрева или охлаждения изменение в нужную сторону меньше 0,3 °C, а до цели ещё минимум 1 °C, система останавливает попытку. Техник проверяет окно, оборудование и датчик.
+Use the [architecture diagram](architecture.svg). Python and SQLite on the server, MQTT on the local network. Each room needs an ESP32, a motion sensor, a temperature source, a power meter and compatible light and AC interfaces. The demo runs offline. No cameras or face recognition.
 
-Порог 5 кВт относится к мощности одной комнаты. По умолчанию с 22:00 до 06:00 любое положительное показание комнатного счётчика требует проверки. Аномалия не доказывает короткое замыкание. Прототип не заменяет электрическую защиту здания. Внешняя служба CIU не подключена.
+### 6. "Measure comfort and electricity separately."
 
-### 6. “Measure comfort and electricity separately.”
-
-Два отдельных сравнения. Для каждого сценария используйте одинаковую погоду и расписание с системой и без неё. Не сравнивайте утро при 12 °C с расходом при 25 °C как один эксперимент.
+Use the same weather and timetable with and without Sunshift in each comparison.
 
 | Scenario | Baseline | Sunshift | Difference |
 |---|---:|---:|---:|
-| +12 °C · occupied room-minutes below 20 °C | 78 | 0 | −78 |
-| +12 °C · grid import | 29.17 kWh | 29.00 kWh | −0.17 kWh |
-| +12 °C · total electricity | 56.72 kWh | 57.67 kWh | +0.95 kWh |
-| +25 °C · total electricity | 50.87 kWh | 49.65 kWh | −1.22 kWh |
+| 12 °C · class minutes below 20 °C | 78 | 0 | −78 |
+| 12 °C · grid import | 29.17 kWh | 29.00 kWh | −0.17 kWh |
+| 12 °C · total electricity | 56.72 kWh | 57.67 kWh | +0.95 kWh |
+| 25 °C · total electricity | 50.87 kWh | 49.65 kWh | −1.22 kWh |
 
-> **Simulated results • Six classrooms • One Friday • Clear sky • No manual overrides**
+> **Simulated results · Six classrooms · One Friday · Clear sky · No manual overrides**
 
-Для крупной подписи возьмите **78 → 0 cold room-minutes** и **1.22 kWh less on a mild day**. Аудиторная минута означает одну минуту занятия в одной комнате. Это не количество студентов и не проценты. В холодную пятницу комфорт улучшился, но суммарный расход вырос. Импорт из сети немного снизился. Не скрывайте этот компромисс.
+Headline: **78 → 0 cold class minutes** (student benefit) and **1.22 kWh less on a mild day** (environmental benefit). A class minute is one minute of class in one room, not a number of students. **Limitation:** on a cold day total electricity rises slightly because rooms are warmed before students arrive. Say it openly.
 
-Модель сравнения запускает кондиционер в начале занятия и оставляет его ещё на 30 минут после. При отсутствии движения базовый свет гаснет на пять минут каждые 15 минут пары. Фоновая нагрузка здания — 2 кВт. Шаг модели — минута, экспорт не вычитается из импорта. Для воспроизведения используйте исходные 6 аудиторий и 65 занятий за неделю, пятницу, Sunny и указанные температуры. Таблица рассчитана на чистой демобазе, а не на показаниях CIU.
+The baseline starts AC when class starts and keeps it on 30 minutes after. Without motion its lights go out for 5 of every 15 class minutes. Building base load is 2 kW, the model steps once a minute, exports are not netted against imports. To reproduce: the original 6 rooms and 65 weekly classes, Friday, Sunny, the listed temperatures, a clean demo database.
 
-### 7. “Start with one block. Prove the savings before scaling.”
+### 7. "Start with one block. Prove the savings before scaling."
 
 > Pilot six rooms. Measure comfort, grid electricity and maintenance response. Expand only after validating the results.
 
-Предложение для университета — согласовать оборудование с инженерами, собрать базовые показания, затем провести пилот в сопоставимых аудиториях. Сравнить похожие дни по погоде и часам занятий. Измерить кВт·ч из сети, расход за занятый час, минуты вне комфортного диапазона, ложные отключения света и время реакции техников. Деньги считать по фактическому тарифу, CO₂ — по проверенному коэффициенту энергосети. Цен, окупаемости и годовых процентов пока нет.
+Agree the equipment with the engineers, collect baseline readings, then pilot in comparable rooms. Compare days with similar weather and class hours. Measure grid kWh, use per occupied hour, minutes outside the comfort band, false light shut-offs and technician response time. Use the real tariff for money and a verified grid factor for CO₂. No prices, payback or yearly percentages yet.
 
-## Текст выступления на английском
+## 90-second script
 
-> Imagine walking into a cold classroom with only five minutes before your lecture. The AC has just started. Halfway through the class, the lights go out because nobody moved.
+> Imagine walking into a cold classroom with only a few minutes before your lecture. The AC has just started. Halfway through, the lights go out because nobody moved.
 >
-> Sunshift uses the university timetable to prepare the room thirty minutes early. It keeps the lights on during class and returns them to motion control afterwards. When the weather is mild, the AC can stay off. When solar power is available, we use it to prepare the next classroom.
+> Sunshift reads the university timetable and prepares the room thirty minutes early. Lights stay on during class and follow motion afterwards. When it is mild outside, the AC stays off; when it is hot, it cools. Spare solar power prepares the next room.
 >
-> If a window opens, the AC pauses. Unusual power consumption creates a maintenance ticket with the room, time and measured load.
+> We have no window sensors, so Sunshift watches the temperature. If the AC runs but nothing changes for thirty minutes, it assumes an open window or a weak unit, stops the AC, explains why and opens a maintenance ticket. Only a person can restart it.
 >
-> In our six-room simulation, cold classroom time fell from seventy-eight room-minutes to zero on a cold Friday. On a separate mild Friday, we used 1.22 fewer kilowatt-hours. These are model estimates. Our next step is a measured pilot in one campus block.
+> In our six-room simulation, cold class time fell from seventy-eight minutes to zero on a cold Friday, and a mild Friday used 1.22 fewer kilowatt-hours. The limitation: on cold days total use rises slightly because we warm rooms early. These are model estimates; our next step is a measured pilot in one block.
 
-## Как разделить работу
+## Splitting the work
 
-- Первый участник собирает историю студента, экраны карты и сценарий «что если» на слайдах 1–3.
-- Второй участник оформляет архитектуру, обслуживание, сравнение и предложение пилота на слайдах 4–7.
-- Техническая часть показывает A102, погоду, окно и заявку. Сохраните картинки из этой папки локально на случай проблем во время показа.
+- One member builds the student story, the map and the "what if" scenario (slides 1–3).
+- One member builds the open-window logic, architecture, comparison and pilot (slides 4–7).
+- The technical member records the demo: A102 preparation, weather change, open window and the ticket. Keep local copies of the images in this folder in case of problems.
 
-Оформление — [знак Sunshift](mark.svg), шрифт Manrope, тёмно-зелёный `#103E37`, зелёный `#006C56`, солнечный `#FFB735`, фон `#F3F6F5`. На слайд лучше брать одну мысль и один крупный пример.
+Design: [Sunshift mark](mark.svg), Manrope font, dark green `#103E37`, green `#006C56`, sun yellow `#FFB735`, background `#F3F6F5`. One idea and one large example per slide.
 
-## Ответы на вопросы жюри
+## Answers for the jury
 
-- **Что реально работает?** Редактор, база, расчёт, симуляция, браузерный интерфейс и обмен с виртуальной комнатой через локальный брокер. Физические датчики и кондиционеры CIU не испытывались.
-- **Почему нельзя просто поставить таймер?** Расписание меняется. Таймер не видит температуру, открытое окно, движение или аномалии расхода.
-- **А если сеть пропадёт?** В прототипе при потере команд контроллер снимает запросы. Перед внедрением нужно отдельно проверить локальное ручное управление и отказобезопасное освещение.
-- **Что если нет избытка солнечной энергии?** Комфорт в занятых аудиториях остаётся в приоритете. Недостаток покрывает сеть.
-- **Гарантирована ли экономия?** Нет. Экономия зависит от реального поведения людей, погоды, тарифов и оборудования. Пилот нужен именно для проверки.
+- **What actually works?** The editor, database, automation, simulation, browser interface, tour and the exchange with a virtual room over a local broker. CIU sensors and AC units were not tested.
+- **Why not just a timer?** Timetables change. A timer does not see the temperature, a window left open, motion or abnormal power.
+- **How do you know a window is open without a sensor?** We do not know for sure. A flat temperature while the AC runs means the energy is wasted either way, by an open window or a weak unit. Stopping is safe because a person can restart the AC with one button.
+- **What if the network fails?** The controller drops its requests when commands stop. Local manual control and fail-safe lighting must be checked before deployment.
+- **What if there is no spare solar?** Comfort in occupied rooms comes first; the grid covers the gap.
+- **Are savings guaranteed?** No. They depend on behaviour, weather, tariffs and equipment. That is what the pilot is for.

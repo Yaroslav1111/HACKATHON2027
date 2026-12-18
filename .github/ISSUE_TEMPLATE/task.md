@@ -1,12 +1,12 @@
 ---
-name: Задача
-about: Описать работу и договориться о результате
+name: Task
+about: Describe the work and agree on the result
 ---
 
-## Что нужно сделать
+## What needs doing
 
-## Как проверить результат
+## How to check the result
 
 - [ ]
 
-## Зависимости и общие файлы
+## Dependencies and shared files
