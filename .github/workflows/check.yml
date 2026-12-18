@@ -1,0 +1,30 @@
+name: Repository checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whitespace and tracked local files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}"; then
+            BASE=$(git hash-object -t tree /dev/null)
+          fi
+          git diff --check "$BASE" HEAD
+          if git ls-files -ci --exclude-per-directory=.gitignore -- '.env*' '**/.env*' '*.key' '*.p12' '*.pfx' '*.private.pem' 'id_rsa' '**/id_rsa' 'id_ed25519' '**/id_ed25519' | grep .; then
+            echo "::error::Remove local configuration or keys from Git"
+            exit 1
+          fi
