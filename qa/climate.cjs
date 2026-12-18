@@ -19,13 +19,37 @@ module.exports=async function climate(page,url){
     await Promise.all([simulated(),page.click('#editForm [type=submit]')])
     await page.waitForSelector('#editForm',{state:'hidden'})
   }
+  // The demo starts with a window open in A105. Close it so each check below sees one room.
+  async function closeDemoWindow(){
+    await page.waitForSelector('.pane.opened[data-id=A105][data-pane="1"]')
+    await Promise.all([simulated(),page.click('.pane[data-id=A105][data-pane="1"]')])
+    await page.waitForSelector('.pane[data-id=A105][data-pane="1"]:not(.opened)')
+  }
   async function reset(){
     await Promise.all([simulated(),by('reset').click()])
     await page.waitForFunction(()=>document.querySelector('#clock').value==='09:15')
+    await closeDemoWindow()
   }
 
   await page.goto(url)
   await page.waitForSelector('.plan')
+
+  // At start a window in A105 is already open. Its AC starts preparing at 09:15 and stops at 09:45.
+  await select('A105')
+  await page.waitForSelector('.pane.opened[data-id=A105][data-pane="1"]')
+  assert.match(await page.innerText('.detail .stateList'),/Heating/)
+  await step(10)
+  await page.waitForFunction(()=>document.querySelector('.detail .explain').innerText.includes('Waiting for confirmation'))
+  await step(10)
+  await step(10)
+  await page.waitForFunction(()=>document.querySelector('.detail .explain').innerText.includes('AC stopped'))
+  await page.click('a[href="#energy"]')
+  await page.waitForSelector('.baselineRow')
+  assert.match(await page.innerText('.baselineRow'),/A105 only demonstrates the open-window check/)
+  await page.click('a[href="#map"]')
+  await page.waitForSelector('.plan')
+  await reset()
+  console.log('PASS demo starts with an open window that stops the A105 AC')
 
   // Rooms have no window sensors. An open window (scenario) is noticed through the temperature:
   // waiting for confirmation, then the AC stops and stays off until someone presses Restart.

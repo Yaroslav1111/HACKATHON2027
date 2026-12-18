@@ -36,7 +36,7 @@ class LocalServer(ThreadingHTTPServer):
         self.last_tick = -10
         self.cache_lock = Lock()
         self.command_lock = Lock()
-        self.cached = None
+        self.cached = self.reference = None
         self.key = None
 
     def simulate(self, data):
@@ -53,8 +53,16 @@ class LocalServer(ThreadingHTTPServer):
         with self.cache_lock:
             if self.key != key:
                 self.cached = Simulation(plan, day, weather, events, outdoor, humidity, clouds, cloud_start)
+                # The window that is open at start is only there to show the open-window check.
+                # The Energy comparison is for the timetable as planned, so it leaves it out.
+                planned = [e for e in events if not (isinstance(e, dict) and e.get("scripted"))]
+                self.reference = self.cached if len(planned) == len(events) else Simulation(
+                    plan, day, weather, planned, outdoor, humidity, clouds, cloud_start)
                 self.key = key
             frame = self.cached.frame(minute)
+            if self.reference is not self.cached:
+                frame.update(impact=self.reference.impact, chart=self.reference.chart,
+                             scripted=sorted({e["room"] for e in events if e.get("scripted")}))
             if data.get("preview") is not True:
                 self.desk.simulation(frame, plan["rules"])
             return dict(revision=plan["revision"], tickets=self.desk.list(), **frame)

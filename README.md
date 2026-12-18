@@ -34,7 +34,7 @@ Classrooms are heated or cooled by hand or by fixed timers. Rooms are often stil
 The demo starts on Friday at 09:15 with six rooms in Block A.
 
 1. **Everyday use.** Select **A102**. Its Physics class starts at 09:30. Type `08:59`, press Enter, then **+1 min**. At 09:00 the AC starts preparing the room. At 09:30 the status changes to *In class* and the lights stay on without motion.
-2. **Open window.** Press reset (circular arrow), select A102 and click one of its windows. This is a scenario: Sunshift cannot see it. Press **+10 min**. The room card says *waiting for confirmation*. Press **+1 min** five times. At 09:30 the AC stops, the room shows a warning, and the timeline shows each step. A ticket appears under **Maintenance**. Press **Restart AC** to turn it back on.
+2. **Open window.** When the demo starts, a window in **A105** is already open. This is a scenario: Sunshift cannot see it. Select A105: at 09:15 its AC starts preparing the room for the 09:45 class. Press **+10 min**. The room card says *waiting for confirmation*, because the temperature barely moves. Press **+10 min** twice more. At 09:45 the AC stops, the room shows a warning, and the timeline shows each step. A ticket appears under **Maintenance**. Press **Restart AC** to turn it back on. You can open a window in any other room the same way. The Energy comparison leaves the demo window out.
 3. **What if it is warmer?** Click the outdoor weather and choose **Mild** (25 °C). Automatic AC pauses. Choose **Hot** (29 °C) and the rooms cool instead.
 4. **Impact.** Open **Energy** and compare the day with and without Sunshift.
 5. **Timetable.** Open **Timetable** and move a class. The map follows. Changes survive a restart.

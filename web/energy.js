@@ -63,7 +63,7 @@ export function energyPage(s) {
     tr('Лучший случай без системы: кондиционер включают в начале пары и выключают через 30 минут после неё.','Best case without Sunshift: the AC starts at class time and is switched off 30 minutes after it.')
   return title+chart(f,habit)+`<section class="panel impact">
     <div class="plotTitle"><h2>${tr('Сравнение за сутки','Full-day comparison')}${help('compare')}</h2><span>${tr('Расчётная выработка','Estimated generation')} · ${num(m.solar,2)} ${kwh()}</span></div>
-    <div class="baselineRow">${switcher}<p>${story}</p></div>
+    <div class="baselineRow">${switcher}<p>${story}${f.scripted?.length?' '+tr(`Открытое при запуске окно в ${f.scripted.join(', ')} — демонстрация проверки окна, в сравнение оно не входит.`,`The window open at start in ${f.scripted.join(', ')} only demonstrates the open-window check and is left out of this comparison.`):''}</p></div>
     <div class="compare head"><span>${tr('Показатель','Measure')}</span><span>${habit?tr('Забытый кондиционер','Forgotten AC'):tr('Аккуратный таймер','Careful timer')}</span><span>Sunshift</span><span>${tr('Разница','Change')}</span></div>
     ${rows.map(([title,base,newValue,unit],index)=>{
       const d=index===3?0:2

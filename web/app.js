@@ -6,9 +6,12 @@ import { maintenancePage, maintenanceDialog, ruleItem, notifyIssue } from './mai
 import { defaultWeather, weatherData, weatherDialog, bindWeather } from './weather.js'
 import { startTour, offerTour } from './help.js'
 
+// At start the window in A105 is already open: its AC starts preparing at 09:15, the
+// temperature barely moves, and Sunshift stops it at 09:45. Reset brings it back.
+const demoEvents=()=>[{type:'open',time:550,day:5,room:'A105',pane:1,scripted:true}]
 const state = {
   page:route(), list:'lessons', filter:'', plan:null, frame:null, room:'A102',
-  time:555, day:5, ...defaultWeather, events:[], playing:false, queue:'open', baseline:'habit'
+  time:555, day:5, ...defaultWeather, events:demoEvents(), playing:false, queue:'open', baseline:'habit'
 }
 let seq=0, timer, toastTimer, backup, busy=false, lastNotice=null
 const dialog=$('dialog')
@@ -293,7 +296,7 @@ async function submit(e){
       }
     }
     if(op==='restore'){
-      state.events=[]
+      state.events=demoEvents()
       state.filter=''
     }
     validateSelections()
@@ -400,7 +403,8 @@ document.addEventListener('click',e=>{
   if(action==='jump'){pause();return setTime(Number(time))}
   if(action==='reset'){
     pause()
-    Object.assign(state,{time:555,day:5,...defaultWeather,events:[]})
+    Object.assign(state,{time:555,day:5,...defaultWeather,events:demoEvents()})
+    $('ticketAlert').hidden=true
     toast(tr('Симуляция и демо-заявки сброшены. Расписание сохранено.','Simulation and demo tickets reset. Timetable unchanged.'))
     // Demo tickets belong to the simulated run. Clear them before the first new frame observes the room.
     return api('tickets',{op:'reset'}).catch(()=>{}).then(()=>refresh())

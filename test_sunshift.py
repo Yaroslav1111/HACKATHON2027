@@ -250,6 +250,19 @@ class ApiTests(Fixture):
         self.assertEqual(self.call("/api/simulate", dict(sim, revision=2))[1]["rooms"][2]["mode"], "class")
         self.assertEqual(self.call("/api/plan")[1]["revision"], 2)
 
+    def test_demo_window_left_out_of_energy(self):
+        # The window open at start stops the A105 AC at 09:45 but does not change the comparison.
+        window = dict(type="open", time=550, day=5, room="A105", pane=1, scripted=True)
+        plain = self.call("/api/simulate", dict(revision=1, day=5, minute=600, events=[]))[1]
+        demo = self.call("/api/simulate", dict(revision=1, day=5, minute=600, events=[window]))[1]
+        room = next(r for r in demo["rooms"] if r["id"] == "A105")
+        self.assertTrue(room["windowOpen"])
+        self.assertFalse(room["ac"])
+        self.assertTrue(room["failure"])
+        self.assertEqual(demo["impact"], plain["impact"])
+        self.assertEqual(demo["scripted"], ["A105"])
+        self.assertNotIn("scripted", plain)
+
     def test_reject_invalid_requests(self):
         self.assertEqual(self.call("/../app.py")[0], 404)
         self.assertEqual(self.call("/api/plan", {"op":"bad"}, Origin="https://example.org")[0], 403)

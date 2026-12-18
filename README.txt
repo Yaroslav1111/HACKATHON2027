@@ -33,10 +33,12 @@ A. Everyday use - a student has a short break and a cold classroom.
 B. What if...? Change one condition, keep the timetable.
    - Click the outdoor weather and pick "Mild" (25 C): automatic AC pauses.
      Pick "Hot" (29 C): rooms are cooled instead.
-   - Open a window in A102 (a scenario: rooms have no window sensors).
-     Sunshift notices the temperature is not changing, shows "waiting for
-     confirmation", and after the 30-minute check stops the AC. Only the
+   - Open window: at start a window in A105 is already open (a scenario:
+     rooms have no window sensors). Select A105 and press Play. At 09:15 the
+     AC starts preparing the room, the temperature barely moves, Sunshift
+     shows "waiting for confirmation" and at 09:45 stops the AC. Only the
      "Restart AC" button turns it back on. A maintenance ticket explains why.
+     The Energy comparison leaves this demo window out.
 
 Impact - open "Energy" to compare the same day with and without Sunshift.
 
