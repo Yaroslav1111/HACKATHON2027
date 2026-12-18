@@ -1,11 +1,31 @@
-CREATE TABLE rooms (id TEXT PRIMARY KEY, temperature REAL NOT NULL);
-CREATE TABLE lessons (
-  room TEXT REFERENCES rooms(id),
-  start INTEGER NOT NULL,
-  finish INTEGER NOT NULL CHECK(finish > start),
-  PRIMARY KEY(room, start)
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS metadata (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    revision INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('demo','live'))
 );
--- Minutes after 09:00, one simulated morning
-INSERT INTO rooms VALUES ('A101',18),('A102',17),('A103',18.5),('A104',19),('A105',18),('A106',17.5);
-INSERT INTO lessons VALUES ('A101',0,45),('A101',60,105),('A102',30,90),
- ('A103',15,60),('A104',45,105),('A105',90,120);
+CREATE TABLE IF NOT EXISTS rooms (
+    id TEXT PRIMARY KEY NOT NULL COLLATE NOCASE,
+    building TEXT NOT NULL,
+    floor INTEGER NOT NULL,
+    temp REAL NOT NULL,
+    acKw REAL NOT NULL,
+    lightKw REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lessons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room TEXT NOT NULL REFERENCES rooms(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    title TEXT NOT NULL,
+    day INTEGER NOT NULL CHECK(day BETWEEN 1 AND 7),
+    start INTEGER NOT NULL CHECK(start BETWEEN 0 AND 1439),
+    end INTEGER NOT NULL CHECK(end > start AND end <= 1440)
+);
+CREATE INDEX IF NOT EXISTS lessons_by_room ON lessons(room,day,start);
+CREATE TRIGGER IF NOT EXISTS no_overlap_add BEFORE INSERT ON lessons
+WHEN EXISTS(SELECT 1 FROM lessons WHERE room=NEW.room AND day=NEW.day
+            AND start<NEW.end AND end>NEW.start)
+BEGIN SELECT RAISE(ABORT, 'overlap'); END;
+CREATE TRIGGER IF NOT EXISTS no_overlap_edit BEFORE UPDATE ON lessons
+WHEN EXISTS(SELECT 1 FROM lessons WHERE id<>OLD.id AND room=NEW.room AND day=NEW.day
+            AND start<NEW.end AND end>NEW.start)
+BEGIN SELECT RAISE(ABORT, 'overlap'); END;

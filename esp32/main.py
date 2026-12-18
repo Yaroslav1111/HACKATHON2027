@@ -3,9 +3,10 @@ import json
 import time
 import network
 import dht
-from machine import Pin, WDT
+from machine import Pin, WDT, UART
 from umqtt.simple import MQTTClient
 import config as cfg
+from adapter import Adapter
 
 heat = Pin(25, Pin.OUT, value=0)
 light = Pin(26, Pin.OUT, value=0)
@@ -19,6 +20,9 @@ telemetry = ("sunshift/sensor/" + cfg.ROOM).encode()
 last = None
 motion_at = None
 client = None
+adapter = None
+if getattr(cfg, "USE_UART", False):
+    adapter = Adapter(UART(2, baudrate=cfg.UART_BAUD, rx=cfg.UART_RX, tx=cfg.UART_TX, timeout=0))
 
 
 def release():
@@ -26,6 +30,8 @@ def release():
     last = None
     heat.off()
     light.off()
+    if adapter:
+        adapter.command(False, False, None)
 
 
 def apply(topic, raw):
@@ -35,6 +41,8 @@ def apply(topic, raw):
         return
     heat.value(int(msg["heat"]))
     light.value(int(msg["light"]))
+    if adapter:
+        adapter.command(msg["heat"], msg["light"], msg.get("target"))
     last = time.ticks_ms()
 
 
@@ -56,18 +64,24 @@ while True:
         client.connect()
         client.subscribe(command)
         sent = None
+        motion_at = None
         while True:
             now = time.ticks_ms()
+            if adapter:
+                adapter.poll(now)
             if pir.value():
                 motion_at = now
-            if motion_at is not None and time.ticks_diff(now, motion_at) >= 60000:
-                motion_at = None
-            if sent is None or time.ticks_diff(now, sent) >= 5000:
-                sensor.measure()
-                client.publish(telemetry, json.dumps({
-                    "temp": sensor.temperature(), "motion": motion_at is not None
-                }).encode())
+            if sent is None or time.ticks_diff(now, sent) >= 3000:
+                report = adapter.telemetry(now) if adapter else {}
+                if "remoteTemp" not in report:
+                    sensor.measure()
+                    report["temp"] = sensor.temperature()
+                report["motion"] = motion_at is not None
+                if motion_at is not None:
+                    report["motionAgeMs"] = max(0, time.ticks_diff(time.ticks_ms(), motion_at))
+                client.publish(telemetry, json.dumps(report).encode())
                 sent = now
+                motion_at = None
             client.check_msg()
             if last is not None and time.ticks_diff(time.ticks_ms(), last) > 10000:
                 release()

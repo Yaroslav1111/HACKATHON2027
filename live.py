@@ -1,59 +1,147 @@
-"""MQTT bridge. Never connects in demo mode."""
+"""Optional local MQTT bridge. Measurements, estimates and commands remain distinct."""
 import json
-import math
 import os
 from datetime import datetime
 from threading import Lock
 from time import monotonic
 
-from engine import allocate
+from engine import Control, intervals, schedule_at, setpoint
+
+
+def valid(value, upper):
+    return type(value) in (int, float) and 0 <= value <= upper
 
 
 class Bridge:
-    def __init__(self, rooms):
-        self.rooms = rooms
-        self.samples = {}
+    def __init__(self, plan):
         self.lock = Lock()
-        self.heat = {}
+        self.samples = {}
+        self.controls = {}
+        self.edges = {}
+        self.last_motion = {}
+        self.reported = {}
+        self.buttons = {}
+        self.requested = {}
         self.online = False
-        self.snapshot = {}
+        self.snapshot = None
+        self.configure(plan)
+
+    def configure(self, plan):
+        with self.lock:
+            self.plan = plan
+            self.snapshot = None
+            self.rooms = {r["id"]: r for r in plan["rooms"]}
+            for mapping in (self.samples, self.controls, self.edges, self.last_motion,
+                            self.reported, self.requested, self.buttons):
+                for key in list(mapping):
+                    if key != "power" and key not in self.rooms:
+                        del mapping[key]
 
     def receive(self, topic, payload, now):
         if len(payload) > 1024:
             return
         try:
             data = json.loads(payload)
-            if topic == "sunshift/power":
-                name, keys = "power", ("solar", "base")
-            else:
-                name = topic.split("/")[-1]
-                if topic != "sunshift/sensor/"+name or name not in self.rooms:
-                    return
-                if type(data["motion"]) is not bool:
-                    return
-                keys = ("temp",)
-            if not all(type(data[k]) in (int, float) and math.isfinite(data[k])
-                       and 0 <= data[k] <= (50 if k == "temp" else 100000) for k in keys):
-                return
-            with self.lock:
-                self.samples[name] = (now, data)
-        except (ValueError, KeyError, TypeError, OverflowError):
+        except (ValueError, TypeError, RecursionError):
             return
-
-    def decide(self, now, minute):
+        if not isinstance(data, dict):
+            return
         with self.lock:
-            fresh = {k: v for k, (stamp, v) in self.samples.items() if now-stamp < 20}
-        power = fresh.pop("power", None)
-        # Without a complete building snapshot, only occupied rooms may heat.
-        solar = power["solar"] if power and len(fresh) == len(self.rooms) else 0
-        state = [dict(id=k, lessons=self.rooms[k], temp=v["temp"],
-                      motion=v["motion"], heat=self.heat.get(k, False))
-                 for k, v in fresh.items()]
-        allocate(state, minute, solar, power["base"] if power else 0)
-        self.heat = {r["id"]: r["heat"] for r in state}
-        self.snapshot = dict(power=power, rooms=state, expected=list(self.rooms),
-                             solarBudget=solar)
-        return state
+            if topic == "sunshift/power":
+                if valid(data.get("solar"), 100000) and valid(data.get("base"), 100000):
+                    self.samples["power"] = (now, data)
+                return
+            code = topic.removeprefix("sunshift/sensor/")
+            if not topic.startswith("sunshift/sensor/") or code not in self.rooms:
+                return
+            if not valid(data.get("remoteTemp", data.get("temp")), 60):
+                return
+            if type(data.get("motion")) is not bool:
+                return
+            if any(k in data and type(data[k]) is not bool for k in ("acOn", "lightOn")):
+                return
+            if "powerKw" in data and not valid(data["powerKw"], 1000):
+                return
+            if "manual" in data and data["manual"] not in ("on", "off"):
+                return
+            if not valid(data.get("motionAgeMs", 0), 10000):
+                return
+            if data["motion"]:
+                self.last_motion[code] = now - data.get("motionAgeMs", 0)/1000
+            # Explicit button reports or a physical OFF -> ON transition. A level
+            # that stays high after an OFF command must not restart the timer.
+            if "manual" in data and data["manual"] != self.buttons.get(code):
+                self.edges[code] = (now, data["manual"])
+            elif "acOn" in data and data["acOn"] != self.reported.get(code):
+                if data["acOn"] and not self.requested.get(code, False):
+                    self.edges[code] = (now, "on")
+                elif not data["acOn"] and self.reported.get(code):
+                    self.edges[code] = (now, "off")
+            if "acOn" in data:
+                self.reported[code] = data["acOn"]
+            self.buttons[code] = data.get("manual")
+            self.samples[code] = (now, data)
+
+    def reset(self):
+        with self.lock:
+            self.online = False
+            for mapping in (self.samples, self.edges, self.last_motion, self.controls,
+                            self.requested, self.reported, self.buttons):
+                mapping.clear()
+            self.snapshot = None
+
+    def decide(self, now, day, minute):
+        with self.lock:
+            periods = intervals(self.plan, day)
+            fresh = {k: v for k, (stamp, v) in self.samples.items() if 0 <= now-stamp < 20}
+            power = fresh.pop("power", None)
+            capacity = power["base"] if power else 0
+            state = []
+            for code, room in self.rooms.items():
+                scheduled, lesson = schedule_at(periods[code], minute)
+                if code not in fresh:
+                    self.edges.pop(code, None)
+                    self.controls.pop(code, None)
+                    self.last_motion.pop(code, None)
+                    state.append(dict(id=code, mode=scheduled, lesson=lesson, online=False,
+                                      temp=None, kw=None, ac=None, light=None, motion=None,
+                                      target=None, idleSeconds=None))
+                    continue
+                data = fresh[code]
+                ctl = self.controls.setdefault(code, Control())
+                stamp, event = self.edges.pop(code, (now, None))
+                if event is not None:
+                    ctl.step(stamp, scheduled, event)
+                motion = self.last_motion.get(code)
+                mode = ctl.step(now, scheduled, motion_at=motion)
+                ac = mode != "idle"
+                light = ctl.light(now, mode)
+                self.requested[code] = ac
+                kw = data.get("powerKw")
+                measured = kw is not None
+                if not measured and "acOn" in data and "lightOn" in data:
+                    kw = room["acKw"]*data["acOn"] + room["lightKw"]*data["lightOn"]
+                capacity += max(kw or 0, room["acKw"]*ac + room["lightKw"]*light)
+                state.append(dict(id=code, mode=mode, lesson=lesson, online=True,
+                                  temp=data.get("remoteTemp", data.get("temp")),
+                                  tempSource="remote" if "remoteTemp" in data else "sensor",
+                                  kw=kw, kwSource="meter" if measured else "estimate" if kw is not None else None,
+                                  ac=data.get("acOn"), light=data.get("lightOn"), motion=data["motion"],
+                                  requestedAc=ac, requestedLight=light,
+                                  idleSeconds=ctl.idle_seconds(now), age=int(now-self.samples[code][0])))
+            enough = bool(power and len(fresh) == len(self.rooms) and power["solar"] >= capacity)
+            for r in state:
+                if r["online"]:
+                    r["target"] = setpoint(r["mode"], enough)
+            load = grid = None
+            if power and all(r["kw"] is not None for r in state):
+                load = round(power["base"] + sum(r["kw"] for r in state), 3)
+                grid = round(max(0, load-power["solar"]), 3)
+            self.snapshot = dict(day=day, minute=minute, rooms=state, online=self.online,
+                                 revision=self.plan["revision"], load=load, grid=grid,
+                                 base=power["base"] if power else None,
+                                 solar=power["solar"] if power else None)
+            return self.snapshot
 
     def run(self):
         import paho.mqtt.client as mqtt
@@ -68,26 +156,23 @@ class Bridge:
                 c.subscribe([("sunshift/power", 0), ("sunshift/sensor/+", 0)])
 
         def disconnect(*args):
-            self.online = False
-            with self.lock:
-                self.samples.clear()
+            self.reset()
 
         def message(c, userdata, msg):
             if not msg.retain:
                 self.receive(msg.topic, msg.payload, monotonic())
 
         client.on_connect, client.on_disconnect, client.on_message = connect, disconnect, message
-        host = os.environ["MQTT_HOST"]
-        port = int(os.getenv("MQTT_PORT", "1883"))
-        client.connect_async(host, port, 15)
+        client.connect_async(os.environ["MQTT_HOST"], int(os.getenv("MQTT_PORT", "1883")), 15)
         client.loop_start()
         return client
 
     def tick(self, client):
         clock = datetime.now()
-        minute = clock.hour*60 + clock.minute - 540
-        for r in self.decide(monotonic(), minute):
-            if self.online:
+        view = self.decide(monotonic(), clock.isoweekday(), clock.hour*60 + clock.minute)
+        for r in view["rooms"]:
+            if self.online and r["online"]:
                 client.publish("sunshift/cmd/"+r["id"], json.dumps({
-                    "heat": r["heat"], "light": r["light"], "class": r["active"]
+                    "heat": r["requestedAc"], "light": r["requestedLight"],
+                    "class": r["mode"] == "class", "target": r["target"]
                 }), qos=0, retain=False)

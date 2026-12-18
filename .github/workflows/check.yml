@@ -2,7 +2,7 @@ name: Repository checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, codex/campus-energy]
 
 permissions:
   contents: read
@@ -16,6 +16,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test schedule, controls and API
+        run: python3 -m unittest -v
       - name: Check whitespace and tracked local files
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -24,7 +26,6 @@ jobs:
             BASE=$(git hash-object -t tree /dev/null)
           fi
           git diff --check "$BASE" HEAD
-          python3 -m unittest -v
           if git ls-files -ci --exclude-per-directory=.gitignore -- '.env*' '**/.env*' '*.key' '*.p12' '*.pfx' '*.private.pem' 'id_rsa' '**/id_rsa' 'id_ed25519' '**/id_ed25519' | grep .; then
             echo "::error::Remove local configuration or keys from Git"
             exit 1

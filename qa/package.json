@@ -1,0 +1,9 @@
+{
+  "name": "sunshift-qa",
+  "private": true,
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "aedes": "0.51.3",
+    "playwright-core": "1.66.1"
+  }
+}

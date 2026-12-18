@@ -1,112 +1,178 @@
-import json
+"""Sunshift local UI, persistent schedule and optional MQTT control loop."""
 import argparse
+import json
+import os
+import sqlite3
 import sys
-import csv
-import re
 import webbrowser
 from datetime import datetime
-from time import monotonic
-from engine import simulate
-from live import Bridge
-import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qs
+from threading import Lock
+from time import monotonic
+from urllib.parse import urlsplit
 
-ROOT = Path(__file__).parent
+from database import ROOT, Store, Problem, integer
+from engine import Simulation
+from live import Bridge
+
+PUBLIC = ROOT / "web"
+MIME = {".css": "text/css", ".html": "text/html", ".js": "text/javascript",
+        ".woff2": "font/woff2", ".svg": "image/svg+xml", ".txt": "text/plain"}
+ASSETS = {"/" + p.name: p for p in PUBLIC.iterdir() if p.suffix in MIME}
+ASSETS["/"] = ASSETS["/index.html"]
 
 
-def timetable():
-    db = sqlite3.connect(":memory:")
-    db.executescript((ROOT / "schedule.sql").read_text())
-    rooms = [dict(id=name, temp=temp, lessons=db.execute(
-        "SELECT start, finish FROM lessons WHERE room=? ORDER BY start", (name,)
-    ).fetchall()) for name, temp in db.execute("SELECT * FROM rooms ORDER BY id")]
-    db.close()
-    return rooms
+class LocalServer(ThreadingHTTPServer):
+    def __init__(self, port, store):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.store = store
+        self.bridge = Bridge(store.read()) if store.live else None
+        self.client = None
+        self.last_tick = -10
+        self.cache_lock = Lock()
+        self.command_lock = Lock()
+        self.cached = None
+        self.key = None
 
+    def simulate(self, data):
+        if self.bridge:
+            raise Problem("mode", 403)
+        day, minute = integer(data.get("day"), 1, 7), integer(data.get("minute"), 0, 1439)
+        weather, events = data.get("weather", "sun"), data.get("events", [])
+        plan = self.store.read()
+        if plan["revision"] != data.get("revision"):
+            raise Problem("stale", 409)
+        key = plan["revision"], day, weather, events
+        with self.cache_lock:
+            if self.key != key:
+                self.cached = Simulation(plan, day, weather, events)
+                self.key = key
+            return dict(revision=plan["revision"], **self.cached.frame(minute))
 
-def weekly(path):
-    result = {}
-    with open(path, encoding="utf-8-sig", newline="") as stream:
-        for row in csv.DictReader(stream):
-            room = row["room"]
-            if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", room) or room == "power":
-                raise ValueError("Invalid room ID")
-            days = result.setdefault(room, [[] for _ in range(7)])
-            day = int(row["weekday"])
-            a, b = [datetime.strptime(row[k], "%H:%M") for k in ("start", "end")]
-            if not 1 <= day <= 7 or a >= b:
-                raise ValueError("Invalid weekday or interval")
-            days[day-1].append((a.hour*60+a.minute-540, b.hour*60+b.minute-540))
-    if not result:
-        raise ValueError("Empty schedule")
-    return result
+    def change(self, data):
+        with self.command_lock:
+            result = self.store.change(data)
+            if self.bridge:
+                self.bridge.configure(result)
+                self.last_tick = -10
+            return result
+
+    def service_actions(self):
+        if not self.client or monotonic() - self.last_tick < 1:
+            return
+        with self.command_lock:
+            self.last_tick = monotonic()
+            plan = self.store.read()
+            if self.bridge.plan["revision"] != plan["revision"]:
+                self.bridge.configure(plan)
+            self.bridge.tick(self.client)
 
 
 class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        path = urlsplit(self.path).path
-        if path == "/rooms":
-            body, mime = json.dumps(timetable()).encode(), "application/json"
-        elif path == "/simulate":
-            query = parse_qs(urlsplit(self.path).query)
-            solar = query.get("solar", ["10"])[0]
-            if solar not in ("2", "10"):
-                return self.send_error(400)
-            args = (timetable(), int(solar), query.get("motion", []))
-            body = json.dumps(dict(run=simulate(*args), base=simulate(*args, smart=False)[-1])).encode()
-            mime = "application/json"
-        elif path == "/live":
-            bridge = self.server.bridge
-            body = json.dumps(dict(enabled=bool(bridge), online=bool(bridge and bridge.online),
-                                   **(bridge.snapshot if bridge else {}))).encode()
-            mime = "application/json"
-        elif path == "/":
-            body = (ROOT / "index.html").read_bytes()
-            mime = "text/html"
-        else:
-            return self.send_error(404)
-        self.send_response(200)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+    def log_message(self, fmt, *args):
+        if len(args) > 1 and str(args[1]).startswith(("4", "5")):
+            super().log_message(fmt, *args)
+
+    def send(self, body, mime="application/json", status=200):
+        if mime == "application/json":
+            body = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith("text") else ""))
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "no-store" if mime == "application/json" else "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
         self.end_headers()
         self.wfile.write(body)
 
+    def allowed(self):
+        host = self.headers.get("Host", "")
+        port = self.server.server_port
+        return (host in (f"127.0.0.1:{port}", f"localhost:{port}") and
+                self.headers.get("Origin", "http://"+host) == "http://"+host and
+                self.headers.get("Sec-Fetch-Site") != "cross-site")
 
-if __name__ == "__main__":
+    def do_GET(self):
+        if not self.allowed():
+            return self.send({"error": "forbidden"}, status=403)
+        path = urlsplit(self.path).path
+        if path in ASSETS:
+            file = ASSETS[path]
+            return self.send(file.read_bytes(), MIME[file.suffix])
+        if path == "/api/plan":
+            return self.send(dict(live=self.server.store.live, **self.server.store.read()))
+        if path == "/api/live":
+            bridge = self.server.bridge
+            if not bridge:
+                return self.send({"error": "mode"}, status=403)
+            snapshot = bridge.snapshot
+            if not snapshot:
+                clock = datetime.now()
+                snapshot = bridge.decide(monotonic(), clock.isoweekday(), clock.hour*60+clock.minute)
+            return self.send(snapshot)
+        self.send({"error": "missing"}, status=404)
+
+    def do_POST(self):
+        if not self.allowed() or self.headers.get("X-Sunshift") != "1":
+            return self.send({"error": "forbidden"}, status=403)
+        try:
+            if self.headers.get_content_type() != "application/json":
+                raise Problem("invalid", 415)
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 4_000_000:
+                raise Problem("invalid", 413)
+            data = json.loads(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise Problem("invalid")
+            if self.path == "/api/plan":
+                return self.send(dict(live=self.server.store.live, **self.server.change(data)))
+            if self.path == "/api/simulate":
+                return self.send(self.server.simulate(data))
+            raise Problem("missing", 404)
+        except Problem as exc:
+            self.send({"error": exc.code}, status=exc.status)
+        except (TypeError, ValueError, RecursionError):
+            self.send({"error": "invalid"}, status=400)
+        except sqlite3.Error:
+            self.send({"error": "database"}, status=503)
+
+
+def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--open", action="store_true")
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--mqtt", metavar="WEEKLY_CSV")
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--db", type=Path)
+    parser.add_argument("--mqtt", nargs="?", const="", metavar="INITIAL_CSV")
     args = parser.parse_args()
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    server.bridge = None
-    if args.mqtt:
-        week = weekly(args.mqtt)
-        bridge = server.bridge = Bridge({k: [] for k in week})
-        client = bridge.run()
-        next_tick = 0
-        def update():
-            global next_tick
-            if monotonic() < next_tick:
-                return
-            next_tick = monotonic() + 3
-            day = datetime.now().weekday()
-            bridge.rooms = {k: days[day] for k, days in week.items()}
-            bridge.tick(client)
-        server.service_actions = update
-    url = f"http://127.0.0.1:{args.port}"
-    print(url, flush=True)
-    if args.open or (getattr(sys, "frozen", False) and "--port" not in sys.argv):
-        webbrowser.open(url)
+    live = args.mqtt is not None
+    home = Path(os.getenv("LOCALAPPDATA") or Path.home()/".local"/"share") / "Sunshift"
+    path = args.db or home / ("live.sqlite3" if live else "demo.sqlite3")
+    store = Store(path, live, args.mqtt)
     try:
-        server.serve_forever(poll_interval=1)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
-        if args.mqtt:
-            client.disconnect()
-            client.loop_stop()
+        server = LocalServer(args.port if args.port is not None else 8765, store)
+    except OSError as exc:
+        if args.port is not None or live or exc.errno not in (48, 98, 10048):
+            raise
+        server = LocalServer(0, store)
+    with server:
+        if live:
+            server.client = server.bridge.run()
+        url = f"http://127.0.0.1:{server.server_port}"
+        print(f"Sunshift {'MQTT' if live else 'Demo'}   {url}", flush=True)
+        print(f"SQLite: {store.path}", flush=True)
+        if args.open or (getattr(sys, "frozen", False) and args.port is None):
+            webbrowser.open(url)
+        try:
+            server.serve_forever(poll_interval=0.25)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            if server.client:
+                server.client.disconnect()
+                server.client.loop_stop()
+
+
+if __name__ == "__main__":
+    main()

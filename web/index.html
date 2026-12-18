@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#103d38">
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="preload" href="/latin.woff2" as="font" type="font/woff2" crossorigin>
+  <title>Sunshift · CIU</title>
+</head>
+<body>
+  <header id="header"></header>
+  <main id="main">
+    <div class="skeleton" aria-label="Sunshift" aria-busy="true"></div>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <div id="alert" role="alert" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
