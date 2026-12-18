@@ -8,7 +8,7 @@ import { startTour, offerTour } from './help.js'
 
 const state = {
   page:route(), list:'lessons', filter:'', plan:null, frame:null, room:'A102',
-  time:555, day:5, ...defaultWeather, events:[], playing:false, queue:'open'
+  time:555, day:5, ...defaultWeather, events:[], playing:false, queue:'open', baseline:'habit'
 }
 let seq=0, timer, toastTimer, backup, busy=false, lastNotice=null
 const dialog=$('dialog')
@@ -349,6 +349,10 @@ document.addEventListener('click',e=>{
   if(action==='play')return play()
   if(['sensors','rules','work','resolve'].includes(action))return openForm(action,id)
   if(action==='notify')return toggleNotifications()
+  if(action==='baselineHabit'||action==='baselineTimer'){
+    state.baseline=action==='baselineHabit'?'habit':'timer'
+    return draw()
+  }
   if(action==='queueOpen'||action==='queueClosed'){
     state.queue=action==='queueOpen'?'open':'closed'
     return draw()

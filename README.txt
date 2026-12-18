@@ -43,13 +43,21 @@ Impact - open "Energy" to compare the same day with and without Sunshift.
 
 RESULTS (simulated estimates: one Friday, six rooms, clear sky)
 ---------------------------------------------------------------
+Compared with "forgotten AC" (what usually happens today: switched on in the
+first class and left running until the cleaners come at 20:00; one room in six
+is missed and runs all night):
+Environmental        12 C: classroom AC and lights 15.67 -> 9.67 kWh (-38%)
+                     12 C: grid import             34.00 -> 29.00 kWh (-5.00)
+                     25 C: classroom AC and lights  5.99 -> 1.65 kWh (-72%)
+
+Compared with a careful timer (best case without Sunshift):
 Student benefit      12 C: class minutes in rooms below 20 C   78 -> 0
                      29 C: class minutes in rooms above 26 C   29 -> 0
 Environmental        25 C: total electricity       50.87 -> 49.65 kWh (-1.22)
                      12 C: grid import             29.17 -> 29.00 kWh (-0.17)
 Limitation           12 C: total electricity rises 56.72 -> 57.67 kWh (+0.95)
                      because rooms are warmed before students arrive.
-Assumptions: 2 kW building base load, 14 kW solar peak, baseline AC runs from
+Assumptions: 2 kW building base load, 14 kW solar peak, careful timer runs AC from
 class start until 30 minutes after, simple thermal model. Not CIU measurements.
 
 
