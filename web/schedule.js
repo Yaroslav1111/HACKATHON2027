@@ -1,4 +1,5 @@
 import {tr,esc,icon,hm,minute,loc,unit,prepAt,num,days,dayOptions,dayName,options,button,iconButton} from './ui.js'
+import {help} from './help.js'
 
 const roomOptions = (s,id,all=false) => options([
   ...(all?[['',tr('Все аудитории','All rooms')]]:[]),
@@ -50,7 +51,7 @@ function lessonTable(s) {
 export function schedulePage(s) {
   const rooms=s.list==='rooms'
   const noRooms=!s.plan.rooms.length
-  return `<div class="pageHead"><h1>${tr('Расписание','Timetable')}</h1><div class="tools">
+  return `<div class="pageHead"><h1>${tr('Расписание','Timetable')}${help('timetable')}</h1><div class="tools">
     ${button('addRoom',tr('Аудитория','Room'),'add',noRooms||rooms?'primary':'btn')}
     ${noRooms?'':button('addLesson',tr('Занятие','Class'),'add',rooms?'btn':'primary')}
   </div></div>
@@ -61,7 +62,7 @@ export function schedulePage(s) {
         ${button('showRooms',tr('Аудитории','Rooms'),'building','',`aria-pressed="${rooms}"`)}
       </div>
       <div class="backups">${button('backup',tr('Скачать копию','Export backup'),'export','link')}
-        ${s.plan.live?'':`<input type="file" id="backupFile" accept=".json,application/json" hidden>${button('restore',tr('Восстановить','Restore'),'import','link')}`}
+        ${s.plan.live?'':`<input type="file" id="backupFile" accept=".json,application/json" hidden>${button('restore',tr('Восстановить','Restore'),'import','link')}`}${help('backup')}
       </div>
     </div>
     ${noRooms?`<div class="empty"><h2>${tr('Сначала добавьте аудиторию','Add a room to get started')}</h2></div>`:rooms?roomTable(s):lessonTable(s)}

@@ -1,6 +1,7 @@
 import {tr,icon,esc,unit,kwh,hm,num,dayOptions,dayName} from './ui.js'
 import {weatherSwitch,summary} from './map.js'
 import {weatherPanel} from './weather.js'
+import {help} from './help.js'
 
 function chart(f) {
   const limit=Math.max(5,Math.ceil(Math.max(...f.chart.flatMap(r=>r.slice(1)))/5)*5)
@@ -10,7 +11,7 @@ function chart(f) {
     return f.chart.map(row=>x(row[0])+','+y(row[i])).join(' ')+' 900,'+y(f.chart.at(-1)[i])
   }
   return `<section class="panel plot">
-    <div class="plotTitle"><h2>${tr('Мощность за сутки','Daily power')} · ${unit()}</h2>
+    <div class="plotTitle"><h2>${tr('Мощность за сутки','Daily power')} · ${unit()}${help('chart')}</h2>
       <div class="legend">
         <span class="solarLine">${tr('Солнце','Solar')}</span>
         <span class="demandLine">Sunshift</span>
@@ -31,7 +32,7 @@ function chart(f) {
 
 export function energyPage(s) {
   const f=s.frame
-  const title=`<div class="pageHead"><h1>${tr('Энергия','Energy')}</h1>
+  const title=`<div class="pageHead"><h1>${tr('Энергия','Energy')}${help('energy')}</h1>
     <div class="tools weatherTools">${weatherPanel(s)}${s.plan.live?`<b>${dayName(f.day)}, ${hm(f.minute)}</b>`:
       `<label class="selectDay">${icon('calendar')}<select id="day" aria-label="${tr('День недели','Weekday')}">${dayOptions(s.day)}</select></label>${weatherSwitch(s)}`}
     </div></div>`
@@ -50,7 +51,7 @@ export function energyPage(s) {
       tr('Занятия при температуре ниже 20 °C','Classes below 20 °C'),m.baseCold,m.cold,tr('ауд.·мин','room-min')]
   ]
   return title+chart(f)+`<section class="panel impact">
-    <div class="plotTitle"><h2>${tr('Сравнение за сутки','Full-day comparison')}</h2><span>${tr('Расчётная выработка','Estimated generation')} · ${num(m.solar,2)} ${kwh()}</span></div>
+    <div class="plotTitle"><h2>${tr('Сравнение за сутки','Full-day comparison')}${help('compare')}</h2><span>${tr('Расчётная выработка','Estimated generation')} · ${num(m.solar,2)} ${kwh()}</span></div>
     <div class="compare head"><span>${tr('Показатель','Measure')}</span><span>${tr('Без системы','Baseline')}</span><span>Sunshift</span><span>${tr('Разница','Change')}</span></div>
     ${rows.map(([title,base,newValue,unit],index)=>{
       const d=index===2?0:2

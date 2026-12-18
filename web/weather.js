@@ -1,4 +1,5 @@
 import {tr,icon,button,iconButton,hm,minute,num,unit,kwh} from './ui.js'
+import {help} from './help.js'
 
 const presets=()=>[
   [tr('Холодно','Cold'),8,60,10],
@@ -35,7 +36,7 @@ function slider(name,label,ic,current,min,max,step,suffix){
 }
 export function weatherDialog(s){
   return `<form id="editForm" data-op="weather">
-    <div class="dialogTitle"><h2 id="dialogTitle">${tr('Погода на улице','Outdoor weather')}</h2>${iconButton('close',tr('Закрыть','Close'),'close')}</div>
+    <div class="dialogTitle"><h2 id="dialogTitle">${tr('Погода на улице','Outdoor weather')}${help('weather')}</h2>${iconButton('close',tr('Закрыть','Close'),'close')}</div>
     <div class="weatherPresets">${presets().map(([name,t],i)=>button('forecast',`${name}<b>${t} °C</b>`,'','',`data-preset="${i}"`)).join('')}</div>
     ${slider('outdoor',tr('Температура воздуха','Air temperature'),'temp',s.outdoor,-50,60,0.1,'°C')}
     ${slider('humidity',tr('Влажность воздуха','Relative humidity'),'drop',s.humidity,0,100,1,'%')}

@@ -655,3 +655,46 @@ dialog:has([data-op=weather]) {width:min(94vw,530px)}
   .weatherTools .selectDay,.weatherTools .selectDay select {width:100%}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Room events: open window scenario -> waiting for confirmation -> AC stopped -> restarted */
+.explain.watching {color:#7a5200}
+.story {list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;font-size:.84rem;color:var(--muted)}
+.story li {display:grid;grid-template-columns:44px 1fr;gap:8px;position:relative;padding-left:14px}
+.story li:before {content:"";position:absolute;left:0;top:.45em;width:8px;height:8px;border-radius:50%;background:#9db0ab}
+.story li:not(:last-child):after {content:"";position:absolute;left:3.5px;top:1.2em;bottom:-8px;width:1px;background:#d2ddd9}
+.story .opened:before {background:#3c7fb8}
+.story .suspect:before {background:#d78c05}
+.story .stopped:before {background:#b83e2e}
+.story .restarted:before {background:#0d9065}
+.story b {color:var(--ink);font-variant-numeric:tabular-nums}
+
+/* "?" explanations */
+.helpBtn {width:22px;height:22px;flex:none;border-radius:50%;border:1px solid #b9cbc5;background:#fff;color:var(--green);font-size:.78rem;font-weight:800;line-height:1;vertical-align:middle}
+.helpBtn:hover,.helpBtn[aria-expanded=true] {background:var(--green);border-color:var(--green);color:#fff}
+.summary .helpBtn {position:absolute;top:10px;right:12px;background:#ffffff18;border-color:#ffffff40;color:#e7f4ef}
+.summary {position:relative}
+h1 .helpBtn,h2 .helpBtn {margin-left:8px;position:relative;top:-2px}
+#helpPop {position:fixed;inset:auto;margin:0;width:min(340px,calc(100vw - 16px));padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);box-shadow:0 18px 48px #0d302d33;font-size:.9rem;line-height:1.5}
+#helpPop h3 {font-size:1rem;margin:0 0 8px}
+#helpPop p {margin:0 0 10px;color:#3d5351}
+#helpPop p b {display:block;font-size:.74rem;text-transform:uppercase;letter-spacing:.06em;color:var(--green);margin-bottom:2px}
+#helpPop .link {font-weight:700}
+
+/* First-run tour */
+.tourBtn {min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;gap:6px;font-size:.93rem}
+.tourBtn:hover {background:#e8f2ef;color:var(--green)}
+.tourBtn svg {width:16px}
+#tour {position:fixed;inset:0;z-index:50;pointer-events:none}
+#tour[hidden] {display:none}
+.tourSpot {position:fixed;border-radius:14px;box-shadow:0 0 0 9999px #06282399,0 0 0 3px #ffb735;transition:all .25s ease}
+.tourSpot[hidden] {display:block;left:50%!important;top:50%!important;width:0!important;height:0!important}
+.tourCard {position:fixed;pointer-events:auto;width:min(380px,calc(100vw - 24px));background:#fff;color:var(--ink);border-radius:16px;padding:18px 20px;box-shadow:0 25px 70px #0d302d55}
+.tourCard.centered {left:50%;top:50%;transform:translate(-50%,-50%)}
+.tourCard.docked {left:12px;right:12px;bottom:12px;width:auto}
+.tourCard small {color:var(--muted);font-weight:700}
+.tourCard h3 {margin:4px 0 6px;font-size:1.12rem}
+.tourCard p {margin:0 0 14px;color:#3d5351;line-height:1.55;font-size:.93rem}
+.tourActions {display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tourActions span {display:flex;gap:8px}
+.tourActions .primary svg {width:16px}
+@media(max-width:760px){.tourBtn span {display:none}}

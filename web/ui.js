@@ -75,6 +75,7 @@ const shapes = {
   reset:'<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   check:'<path d="m4 12 5 5L20 6"/>',
+  help:'<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.6M12 16.8v.2"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/>',
   export:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
   import:'<path d="M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5"/>',

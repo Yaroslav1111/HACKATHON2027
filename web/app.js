@@ -4,6 +4,7 @@ import { schedulePage, dialogContent, formItem } from './schedule.js'
 import { energyPage } from './energy.js'
 import { maintenancePage, maintenanceDialog, ruleItem, notifyIssue } from './maintenance.js'
 import { defaultWeather, weatherData, weatherDialog, bindWeather } from './weather.js'
+import { startTour, offerTour } from './help.js'
 
 const state = {
   page:route(), list:'lessons', filter:'', plan:null, frame:null, room:'A102',
@@ -75,6 +76,7 @@ function header(){
       `<a href="#${key}" ${state.page===key?'aria-current="page"':''}>${icon(ic)}<span>${label}</span>${key==='maintenance'&&count?`<b class="issueCount">${count}</b>`:''}</a>`).join('')}</nav>
     <div class="utilities"><span class="connection ${live?state.frame?.online?'connected':'offline':''}"><i></i>${connection}</span>
     ${preview?button('idea',tr('Идея','Idea'),'light','ideaBtn',`title="${tr('Живой просмотр · Добавить идею','Live preview · Add an idea')}"`):''}
+    ${button('tour',`<span>${tr('Тур','Tour')}</span>`,'help','tourBtn',`aria-label="${tr('Показать тур по Sunshift','Show the Sunshift tour')}"`)}
     ${button('language',tr('EN','RU'),'globe','language',`aria-label="${tr('EN · Switch to English','RU · Переключить на русский')}"`)}</div>
   </div>`
   if($('header').dataset.match!==markup){
@@ -184,6 +186,7 @@ async function load(){
     validateSelections()
     await refresh()
     preview?.ready(play)
+    offerTour()
   } catch(error) {if(request===seq) fail(error)}
 }
 
@@ -341,6 +344,7 @@ document.addEventListener('click',e=>{
   if(!el || busy) return
   const {action,id,room,n,day,time}=el.dataset
   if(action==='idea')return preview?.open()
+  if(action==='tour'){pause();return startTour()}
   if(action==='weather')return openForm('weather')
   if(action==='play')return play()
   if(['sensors','rules','work','resolve'].includes(action))return openForm(action,id)
@@ -349,7 +353,7 @@ document.addEventListener('click',e=>{
     state.queue=action==='queueOpen'?'open':'closed'
     return draw()
   }
-  if(['window','fault','contact','nightTest','clearLoad'].includes(action)&&!state.plan.live){
+  if(['window','fault','nightTest','clearLoad'].includes(action)&&!state.plan.live){
     if(id)state.room=id
     const r=state.frame.rooms.find(v=>v.id===state.room)
     if(!r)return
@@ -358,7 +362,6 @@ document.addEventListener('click',e=>{
       const pane=Number(el.dataset.pane||1)
       return simulateEvent(r.windows[pane-1]?'close':'open',{pane})
     }
-    if(action==='contact')return simulateEvent(r.blind?'connected':'blind')
     if(action==='fault')return simulateEvent(r.fault?'repaired':'fault')
     if(action==='nightTest'){
       state.time=state.plan.rules.nightStart
