@@ -1,5 +1,5 @@
 const requestedLanguage = new URLSearchParams(location.search).get('lang')
-export let lang = (requestedLanguage || localStorage.getItem('sunshift.language')) === 'en' ? 'en' : 'ru'
+export let lang = (requestedLanguage || localStorage.getItem('sunshift.language')) === 'ru' ? 'ru' : 'en'
 export const tr = (ru, en) => lang === 'ru' ? ru : en
 export function switchLanguage() {
   lang = tr('en', 'ru')

@@ -34,7 +34,6 @@ async function main(){
       assert.match(await page.innerText('.outdoor'),/65%/)
       assert.equal(await page.locator('.pane.readonly').count(),2)
       assert.equal(await page.locator('#time,[data-action=motion],[data-action=weather],[data-action=window]').count(),0)
-      await page.screenshot({path:'test-results/live.png',fullPage:true})
       await page.click('a[href="#schedule"]')
       await page.click('[data-action=editLesson]')
       await page.fill('[name=title]','Test edit')

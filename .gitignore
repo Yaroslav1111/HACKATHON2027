@@ -8,6 +8,7 @@ Sunshift-schedule-*.json
 *.db-*
 local-data/
 test-results/
+qa-output/
 build/
 Sunshift.spec
 .env

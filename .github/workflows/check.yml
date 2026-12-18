@@ -52,6 +52,8 @@ jobs:
           npm ci --prefix qa --ignore-scripts
       - name: Browser flows, climate and maintenance
         run: node qa/browser.cjs
+        env:
+          QA_OUT: qa-output
       - name: MQTT bridge with a disposable local broker
         run: node qa/mqtt.cjs
       - name: Development preview
@@ -61,7 +63,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: qa-results
-          path: |
-            test-results/*.png
-            test-results/ui-*
+          path: qa-output
           retention-days: 7
